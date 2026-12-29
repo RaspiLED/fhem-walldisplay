@@ -28,6 +28,12 @@ except ImportError:
 
 GERMAN = (os.environ.get("LC_ALL") or os.environ.get("LC_MESSAGES") or os.environ.get("LANG") or locale.getlocale()[0] or "").startswith("de")
 MAIN = ("ssid", "wifi_pw", "host", "port", "user", "mqtt_pw")
+MORE = (   # asked with --all, each group can be skipped
+    ("MQTT-Kennung und Topics", "MQTT client id and topics", ("client", "prefix")),
+    ("Sprache, Zeitzone und Namen", "Language, time zone and names", ("lang", "tz", "home", "source")),
+    ("Gäste-WLAN", "Guest Wi-Fi", ("guest_ssid", "guest_pw", "guest_min")),
+    ("Passwörter für Updates und Bildschirmfotos", "Passwords for updates and screenshots", ("ota_pw", "test_pw")),
+)
 FIELDS = {
     "ssid": ("WLAN-Name (2,4 GHz)", "Wi-Fi name (2.4 GHz)"), "wifi_pw": ("WLAN-Passwort", "Wi-Fi password"),
     "host": ("Adresse von FHEM", "Address of FHEM"), "port": ("MQTT-Port", "MQTT port"),
@@ -170,12 +176,17 @@ def main():
         ok = d.command("setup erase", 6) == "ok"
         sys.exit(0 if ok and not print(t("Gelöscht, das Display startet neu.", "Erased, the display restarts.")) else t("Löschen fehlgeschlagen.", "Erasing failed."))
     print(t("Leer lassen behält den Wert in Klammern, - löscht ihn.", "Leave empty to keep the value in brackets, - deletes it."))
-    names, changes = list(FIELDS) if a.all else list(MAIN), {}
+    names, changes, groups = list(MAIN), {}, MORE if a.all else ()
     while True:
         ask(names, j, changes)
+        for de, en, fields in groups:
+            if input(t(de, en) + t(" ändern? (Enter = nein, j = ja) ", ": change? (Enter = no, y = yes) ")).strip().lower()[:1] in ("j", "y"):
+                ask(fields, j, changes)
+        groups = ()
         now = {n: changes.get(n, j["values"][n]) for n in ("ssid", "host", "port", "user")}
         print(t("WLAN: {ssid}   FHEM: {host}   Port: {port}   Benutzer: {user}", "Wi-Fi: {ssid}   FHEM: {host}   Port: {port}   User: {user}").format(**now))
         if input(t("Speichern? (Enter = ja, n = noch einmal eingeben) ", "Save? (Enter = yes, n = enter again) ")).strip().lower().startswith("n"):
+            names, groups = list(MAIN), MORE if a.all else ()
             continue
         form = urllib.parse.urlencode(changes)
         for _ in range(4):   # again if something got lost on the way
