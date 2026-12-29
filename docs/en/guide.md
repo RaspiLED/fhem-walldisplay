@@ -44,7 +44,7 @@ If autocreate has already made a device with this id, you can keep it and only c
 1. Download the file `walldisplay-…-factory.bin` for your board from the [releases](https://github.com/RaspiLED/fhem-walldisplay/releases/latest).
 2. Connect the board over USB and open [web.esphome.io](https://web.esphome.io) in Chrome or Edge: **Connect**, choose the port, **Install** and select the file. Or use [esptool](https://docs.espressif.com/projects/esptool/):
    ```bash
-   esptool --chip esp32c6 write-flash 0x0 walldisplay-0.7.0-waveshare-esp32-c6-touch-lcd-1.47-factory.bin
+   esptool --chip esp32c6 write-flash 0x0 walldisplay-0.8.0-waveshare-esp32-c6-touch-lcd-1.47-factory.bin
    ```
 3. The display now shows the setup. There are two ways to enter Wi-Fi and FHEM, both save the same settings:
 
@@ -147,6 +147,7 @@ Examples for special cases:
 | Several lamps as one | `attr Lamp1 displayOptions members=Lamp1,Lamp2` |
 | One relay of a Tasmota power strip | `attr Strip displayOptions channel=POWER2` |
 | Off only with a long press | `attr Printer displayOptions guarded=1` |
+| Count a switch as a lamp on the home page | `attr Socket3 displayOptions light=1` |
 | Lamp behind a switched socket | `attr Lamp displayOptions power=Socket powerDelay=20` |
 | Only show a door | `attr Door displayMonitor contact name="Haustür\|Front door" maxAge=90000` |
 | Only show a gate | `attr Gate displayMonitor gate closed=Close open=Open` |
@@ -156,6 +157,12 @@ Examples for special cases:
 attr Panel neverControl MyGate|MyDoorOpener
 ```
 Weather and outdoor temperature are optional: `weatherDevice` (DWD_OpenData) and `outdoorTemp`. All attributes are explained in `help WallDisplay`.
+
+### House at a glance
+
+Without guest Wi-Fi the home page shows an overview, made from the devices the display knows anyway: how many lights, other devices and air conditioners are on, how many shutters are open (partly open counts), then doors, gates and power from `displayMonitor`. Without weather and outdoor temperature the clock is larger. It only shows, nothing can be switched there.
+
+There is room for seven lines. If there are more, open doors and gates come first. A switch counts as a lamp if its name contains "light" or "lamp", otherwise as a device. `displayOptions light=1` or `light=0` changes that. This needs firmware 0.8.0 and module 1.2.0.
 
 ## 5. Self test
 

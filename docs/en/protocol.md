@@ -51,6 +51,7 @@ Nothing has to be retained. Order after `hello` = `all`: overview, all rooms of 
 | `field` | field name in the state, characters like `id`, at most 16 |
 | `device` | name in the command, `A-Z a-z 0-9 _ . -`, at most 40 characters. Not needed for read-only types |
 | `min`, `max`, `step`, `modes`, `fans` | only `climate`: limits of the device, e.g. `"min":18,"max":30,"step":0.5,"modes":["auto","cool","heat","dry","fan"],"fans":["auto","1","2","3","4"]`. These are also the values used when a field is missing. The display offers only what is listed, unknown modes are left out |
+| `lamp` | only `switch` and `guarded_switch`, optional: `true` counts it as a light on the home page, otherwise it is counted as a device. Since firmware 0.8.0, older ones ignore it |
 | `max_age` | read-only types: seconds after which a value is shown in grey. Optional, 0 or missing: never |
 
 Limits: 10 floors, 24 rooms, 16 elements per room, 128 elements in total. The order in the plan is the order on the display: lights and switches, then climate, then shutters. Climate and shutters start a page of their own.

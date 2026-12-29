@@ -27,6 +27,7 @@ So geht es weiter: [Firmware aufspielen](docs/de/anleitung.md#3-firmware-aufspie
 ## Was es kann
 
 - Startseite mit Uhr, Datum, Wetter, Außentemperatur und QR-Code für das Gäste-WLAN
+- Ohne Gäste-WLAN zeigt die Startseite das Haus auf einen Blick: Lichter an, Rollläden offen, Garagentor zu
 - Etagen und Räume mit Licht (dimmbar), Schaltern, Rollläden und Klimaanlagen
 - Schalter, die nicht aus Versehen ausgehen dürfen, zum Beispiel ein 3D-Drucker: aus nur mit langem Druck
 - Eine reine Anzeigeseite für Türen, Tore, Bewegung und Leistung

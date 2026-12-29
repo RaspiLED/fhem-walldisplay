@@ -27,6 +27,7 @@ Next step: [install the firmware](docs/en/guide.md#3-install-the-firmware). The 
 ## What it can do
 
 - Home page with clock, date, weather, outdoor temperature and a QR code for the guest Wi-Fi
+- Without guest Wi-Fi the home page shows the house at a glance: lights on, shutters open, garage door closed
 - Floors and rooms with lights (dimmable), switches, shutters and air conditioners
 - Switches that must not go off by accident, for example a 3D printer: off only with a long press
 - A read-only page for doors, gates, motion and power

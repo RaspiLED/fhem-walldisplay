@@ -44,7 +44,7 @@ Hat autocreate schon ein Gerät mit dieser Kennung angelegt, kann man es behalte
 1. Bei den [Releases](https://github.com/RaspiLED/fhem-walldisplay/releases/latest) die Datei `walldisplay-…-factory.bin` für das eigene Board laden.
 2. Das Board per USB anschließen und in Chrome oder Edge [web.esphome.io](https://web.esphome.io) öffnen: **Connect**, den Anschluss wählen, **Install** und die Datei auswählen. Oder mit [esptool](https://docs.espressif.com/projects/esptool/) aufspielen:
    ```bash
-   esptool --chip esp32c6 write-flash 0x0 walldisplay-0.7.0-waveshare-esp32-c6-touch-lcd-1.47-factory.bin
+   esptool --chip esp32c6 write-flash 0x0 walldisplay-0.8.0-waveshare-esp32-c6-touch-lcd-1.47-factory.bin
    ```
 3. Das Display zeigt jetzt die Einrichtung. WLAN und FHEM lassen sich auf zwei Wegen eintragen, beide speichern dasselbe:
 
@@ -147,6 +147,7 @@ Beispiele für Besonderheiten:
 | Mehrere Lampen als eine | `attr Lamp1 displayOptions members=Lamp1,Lamp2` |
 | Ein Relais einer Tasmota-Steckdosenleiste | `attr Strip displayOptions channel=POWER2` |
 | Aus nur mit langem Druck | `attr Printer displayOptions guarded=1` |
+| Schalter auf der Startseite als Lampe zählen | `attr Socket3 displayOptions light=1` |
 | Lampe hängt an einer schaltbaren Steckdose | `attr Lamp displayOptions power=Socket powerDelay=20` |
 | Tür nur anzeigen | `attr Door displayMonitor contact name="Haustür\|Front door" maxAge=90000` |
 | Tor nur anzeigen | `attr Gate displayMonitor gate closed=Close open=Open` |
@@ -156,6 +157,12 @@ Beispiele für Besonderheiten:
 attr Panel neverControl MyGate|MyDoorOpener
 ```
 Wetter und Außentemperatur sind freiwillig: `weatherDevice` (DWD_OpenData) und `outdoorTemp`. Alle Attribute erklärt `help WallDisplay de`.
+
+### Haus auf einen Blick
+
+Ohne Gäste-WLAN zeigt die Startseite eine Übersicht aus den Geräten, die das Display ohnehin kennt: wie viele Lichter, andere Geräte und Klimageräte an sind, wie viele Rollläden offen sind (auch teilweise), danach Türen, Tore und Verbrauch aus `displayMonitor`. Fehlen Wetter und Außentemperatur, ist die Uhr größer. Es wird nur angezeigt, schalten kann man dort nichts.
+
+Platz ist für sieben Zeilen. Gibt es mehr, stehen offene Türen und Tore vorn. Ein Schalter zählt als Lampe, wenn in seinem Namen „Licht“, „Lampe“ oder „Leuchte“ vorkommt, sonst als Gerät. `displayOptions light=1` oder `light=0` ändert das. Dafür braucht es Firmware 0.8.0 und Modul 1.2.0.
 
 ## 5. Selbsttest
 

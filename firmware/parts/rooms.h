@@ -19,7 +19,7 @@ namespace rooms {
 
 static const char *const LOG = "rooms";
 static const int VERSION = 3;
-static const char *const FIRMWARE = "0.7.0";
+static const char *const FIRMWARE = "0.8.0";
 static const int MAX_FLOORS = 10, MAX_ROOMS = 24, MAX_PER_ROOM = 16, MAX_ELEMENTS = 128, MAX_BYTES = 2048;
 
 enum Type { LIGHT, SWITCH, GUARDED, SHUTTER, SHUTTER_EST, CLIMATE, CONTACT, MOTION, POWER };
@@ -28,7 +28,7 @@ static const char *const MODES[] = {"auto", "cool", "heat", "dry", "fan"};
 static const uint32_t PENDING_MS = 30000, COLLECT_MS = 1200, ALIVE_MS = 150000;
 
 struct State {
-  int8_t on = -1;        // -1 unknown, 0 off/closed, 1 on/open, 2 offline, 3 moving (contacts only)
+  int8_t on = -1;        // -1 unknown, 0 off/closed, 1 on/open, 2 offline, 3 moving (contacts only). Shutters: only 0 and 1, at the end positions
   int16_t pct = -1;
   char move = '?';       // shutters: 'X' offline, 'o' opening, 'c' closing, '-' standing
   int8_t mode = -1, fan = -1;   // index into MODES and into Limits::fans
@@ -45,7 +45,7 @@ struct Pending {
 struct Name { std::string t[2]; const char *get() const { return t[lang].c_str(); } };
 // What a climate device can do, comes with the plan. Temperatures in tenths.
 struct Limits { int min = 180, max = 300, step = 5; std::vector<int> modes{0, 1, 2, 3, 4}; std::vector<std::string> fans{"auto", "1", "2", "3", "4"}; };
-struct Element { int room; Type type; Name name; std::string field, device; int max_age; State st; Pending pe; Limits li; };
+struct Element { int room; Type type; Name name; std::string field, device; int max_age; bool lamp; State st; Pending pe; Limits li; };
 struct Floor { std::string id; Name name; };
 struct Room { std::string id; Name name; int floor; std::string raw; bool here; };
 struct Plan {
@@ -64,6 +64,12 @@ struct ClimatePanel { lv_obj_t *box, *power, *power_t, *temp, *minus, *plus, *ta
 static ClimatePanel climate;
 static lv_obj_t *list_title, *list_b[N_LIST], *list_t[N_LIST], *tiles_;
 static int list_target[N_LIST], list_floor = -1, list_page = 0, tile = 0;
+// Home page without guest Wi-Fi: one line per kind of device, below them doors, gates and power
+struct HomeLine { lv_obj_t *icon, *label; };
+struct HomePage { HomeLine line[7]; lv_obj_t *wait; };
+static const int N_HOME = 7;
+static HomePage house;
+static bool guest_on = false, got_state = false;   // got_state: at least one room has reported since the connection
 struct StatusPage { lv_obj_t *title, *clock, *date, *icon, *temp, *source, *ip, *wifi, *mqtt, *home, *version, *plan; };
 
 // Pages in order: home (clock, weather, guest QR code), list of rooms, read-only page, technical status.
@@ -79,7 +85,7 @@ static int64_t now_ts = 0;   // Unix time, 0 while the clock is not set
 static esphome::mqtt::MQTTClientComponent *mqtt_;
 static std::function<void()> language_changed;
 
-struct Fonts { const lv_font_t *title, *clock, *big, *icons, *small; const char *source = ""; };   // source: credit for the weather data
+struct Fonts { const lv_font_t *title, *clock, *big, *icons, *small, *clock_large, *symbols; const char *source = ""; };   // source: credit for the weather data
 
 static Fonts fonts;
 // Test mode, see remote_test.h: commands are only noted, never sent
@@ -113,14 +119,14 @@ static int text_width(const std::string &t) {
   lv_text_get_size(&p, t.c_str(), lv_obj_get_style_text_font(view.slot[0].label, LV_PART_MAIN), 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
   return p.x;
 }
-static std::string fit(std::string name, const std::string &state, int width) {
-  if (text_width(name + ": " + state) <= width) return name + ": " + state;
-  while (!name.empty() && text_width(name + "…: " + state) > width) {
+static std::string fit(std::string name, const std::string &state, int width, const char *between = ": ") {
+  if (text_width(name + between + state) <= width) return name + between + state;
+  while (!name.empty() && text_width(name + "…" + between + state) > width) {
     while (!name.empty() && (name.back() & 0xC0) == 0x80) name.pop_back();
     if (!name.empty()) name.pop_back();
   }
   while (!name.empty() && name.back() == ' ') name.pop_back();
-  return name + "…: " + state;
+  return name + "…" + between + state;
 }
 
 // ---------- Commands: always a JSON list, here with one entry ----------
@@ -377,12 +383,87 @@ static const char *icon_of(const std::string &w) {
   for (auto &i : I) if (w == i[0]) return i[1];
   return "";
 }
+// "Haus auf einen Blick": what is on or open, from the devices the display knows anyway. Nothing can be switched here.
+struct HouseLine { const char *icon; std::string text; uint32_t color; bool active; int order; };
+static bool stale(const Element &x) { return x.max_age > 0 && now_ts > 0 && x.st.ts > 0 && now_ts - x.st.ts > x.max_age; }
+
+static std::vector<HouseLine> house_lines() {
+  static const int WIDTH = 134;
+  enum { LAMPS, DEVICES, SHUTTERS, CLIMATES, GROUPS };
+  static const char *const ICON[GROUPS] = {"\uE0F0", "\uE63C", "\uEC12", "\uE1FF"};
+  static const Text NONE_T[GROUPS] = {T_LIGHTS_OFF, T_DEVICES_OFF, T_SHUTTERS_CLOSED, T_CLIMATE_OFF},
+                    ONE_T[GROUPS] = {T_LIGHT_ON, T_DEVICE_ON, T_SHUTTER_OPEN, T_CLIMATE_ON},
+                    MANY_T[GROUPS] = {T_LIGHTS_ON, T_DEVICES_ON, T_SHUTTERS_OPEN, T_CLIMATES_ON},
+                    NAME_T[GROUPS] = {T_LIGHTS_N, T_DEVICES_N, T_SHUTTERS_N, T_CLIMATE};
+  int total[GROUPS] = {}, on[GROUPS] = {}, unknown[GROUPS] = {};
+  std::vector<HouseLine> out, single;
+  for (auto &x : plan.elements) {
+    const State &z = x.st;
+    if (x.type == MOTION) continue;
+    if (x.type == CONTACT) {
+      bool open = z.on == 1 || z.on == 3;
+      std::string s = z.on < 0 ? "?" : text(z.on == 2 ? T_OFFLINE : z.on == 3 ? T_MOVING : z.on ? T_OPEN : T_CLOSED);
+      bool old = z.on < 0 || z.on == 2 || stale(x);
+      single.push_back({"\uEFFC", fit(x.name.get(), s, WIDTH, " "), old ? 0x808080u : open ? 0xFFC04Du : 0xFFFFFFu, open && !old, open ? 0 : old ? 1 : 2});
+      continue;
+    }
+    if (x.type == POWER) {
+      bool known = !std::isnan(z.value);
+      single.push_back({"\uEA0B", fit(x.name.get(), known ? number(z.value, 0) + " W" : "?", WIDTH, " "), !known || stale(x) ? 0x808080u : 0xFFFFFFu, false, 3});
+      continue;
+    }
+    int g = is_shutter(x.type) ? SHUTTERS : x.type == CLIMATE ? CLIMATES : x.lamp ? LAMPS : DEVICES;
+    total[g]++;
+    if (g == SHUTTERS) {   // partly open counts as open. An unreachable shutter may be open, a lamp without power is off
+      int open = z.move == 'X' ? -1 : z.on >= 0 ? z.on : z.pct >= 0 ? z.pct > 0 : -1;
+      if (open < 0) unknown[g]++; else on[g] += open;
+    } else if (z.on < 0) unknown[g]++;
+    else if (z.on == 1) on[g]++;
+  }
+  for (int g = 0; g < GROUPS; g++) {
+    if (!total[g]) continue;
+    bool open = !on[g] && unknown[g];   // nobody knows whether everything is off
+    std::string t = open ? std::string(text(NAME_T[g])) + " ?" : on[g] > 1 ? std::to_string(on[g]) + " " + text(MANY_T[g]) : text(on[g] ? ONE_T[g] : NONE_T[g]);
+    out.push_back({ICON[g], t, open ? 0x808080u : 0xFFFFFFu, on[g] > 0, 0});
+  }
+  // If not everything fits, open doors and gates come first
+  if (out.size() + single.size() > N_HOME)
+    std::stable_sort(single.begin(), single.end(), [](const HouseLine &a, const HouseLine &b) { return a.order < b.order; });
+  for (auto &l : single) if (out.size() < N_HOME) out.push_back(l);
+  return out;
+}
+
+static void paint_house() {
+  // Without weather the clock gets its place. With guest Wi-Fi everything stays where it is.
+  bool large = !guest_on && !*icon_of(weather) && std::isnan(outdoor);
+  lv_obj_set_style_text_font(status.clock, large ? fonts.clock_large : fonts.clock, 0);
+  lv_obj_align(status.clock, LV_ALIGN_TOP_MID, 0, large ? 40 : 5);
+  lv_obj_align(status.date, LV_ALIGN_TOP_MID, 0, large ? 106 : 47);
+  visible(status.source, !large);
+  std::vector<HouseLine> l;
+  if (!guest_on && got_state) l = house_lines();
+  for (int i = 0; i < N_HOME; i++) {
+    bool used = i < (int) l.size();
+    auto &h = house.line[i];
+    visible(h.icon, used); visible(h.label, used);
+    if (!used) continue;
+    int y = (large ? 138 : 130) + i * 26;
+    lv_obj_set_pos(h.icon, 8, y); lv_obj_set_pos(h.label, 34, y);
+    lv_label_set_text(h.icon, l[i].icon); set_color(h.icon, l[i].active ? 0xFFC04D : 0x808080);
+    set_text(h.label, l[i].text); set_color(h.label, l[i].color);
+  }
+  visible(house.wait, !guest_on && l.empty());
+  set_text(house.wait, plan.rooms.empty() ? text(T_WAIT_PLAN) : got_state ? text(T_NO_VALUES) : std::string(text(T_WAIT_FOR)) + " " + home_name);
+}
+static void set_guest(bool on) { guest_on = on; paint_house(); }
+
 static void paint_weather() {
   const char *i = icon_of(weather); bool icon = *i != 0;
   visible(status.icon, icon);
   if (icon) lv_label_set_text(status.icon, i);
   lv_obj_align(status.temp, LV_ALIGN_TOP_MID, icon ? 30 : 0, 68);
   set_text(status.temp, std::isnan(outdoor) ? "" : number(outdoor, 1) + "°");
+  paint_house();
 }
 static void paint_plan_line() {
   if (!plan_problem.empty()) { line(status.plan, text(T_REJECTED), false, plan_problem); return; }
@@ -499,6 +580,7 @@ static std::string read_room(const std::string &t, Plan &p, int r) {
     for (int i = 0; i <= POWER; i++) if (a == TYPE_NAMES[i]) type = i;
     if (type < 0 || (r == p.monitor && !is_readonly((Type) type))) { ESP_LOGW(LOG, "Element left out: type %s", a.c_str()); continue; }
     Element e; e.room = r; e.type = (Type) type; e.field = o["field"] | ""; e.device = o["device"] | ""; e.max_age = o["max_age"] | 0;
+    e.lamp = e.type == LIGHT || (o["lamp"] | false);
     if (!read_name(o["name"], e.name) || !good_id(e.field, 16) || (!is_readonly(e.type) && !good_device(e.device))) return "element";
     if (e.type == CLIMATE && !read_limits(o, e.li)) return "climate";
     if (++n > MAX_PER_ROOM || (int) p.elements.size() >= MAX_ELEMENTS) return "too many";
@@ -536,7 +618,7 @@ static void activate(Plan &p) {
   // Keys must never point to elements of the old plan
   for (auto &s : view.slot) s.e = -1;
   for (auto &s : watch.slot) s.e = -1;
-  climate.e = -1;
+  climate.e = -1; got_state = false;
   plan = std::move(p); p = Plan(); plan_problem.clear();
   int target = plan.start;
   for (int r = 0; r < (int) plan.rooms.size(); r++) if (plan.rooms[r].id == old && r != plan.monitor) target = r;
@@ -617,6 +699,7 @@ static void on_state(const std::string &id, const std::string &t) {
     State z; const std::string &f = e.field; std::string s = x[f] | "";
     if (is_shutter(e.type)) {
       z.pct = std::clamp(x[f + "_pct"] | -1, -1, 100);
+      z.on = s == "open" ? 1 : s == "closed" ? 0 : -1;
       z.move = s == "offline" ? 'X' : s == "opening" ? 'o' : s == "closing" ? 'c' : '-';
     } else if (e.type == POWER) {
       z.value = x[f] | NAN;
@@ -642,7 +725,9 @@ static void on_state(const std::string &id, const std::string &t) {
     e.st = z; n++;
     if (e.type == POWER ? std::isnan(z.value) : is_shutter(e.type) ? z.pct < 0 && z.move == '-' : z.on < 0) open++;
   }
+  got_state = true;
   if (r == view.room || r == plan.monitor) repaint();
+  paint_house();
   ESP_LOGI(LOG, "State %s: %d elements, %d unknown", id.c_str(), n, open);
 }
 
@@ -667,7 +752,7 @@ static void connected() { attempts = 0; info_due = true; request("all"); }
 
 static void disconnected() {
   for (auto &e : plan.elements) { e.st = State(); e.pe = Pending(); }
-  last_alive = 0; weather.clear(); outdoor = NAN;
+  got_state = false; last_alive = 0; weather.clear(); outdoor = NAN;
   incoming = Plan(); incoming_since = 0;
   repaint(); paint_weather();
 }
@@ -681,7 +766,7 @@ static void set_lang(int l) {
 // Nothing chosen or shown during the test may survive it
 static void end_test() {
   for (auto &e : plan.elements) { e.st = State(); e.pe = Pending(); }
-  test_log.clear(); test_mode = false;
+  test_log.clear(); test_mode = got_state = false;
   weather.clear(); outdoor = NAN;
   set_lang(plan.lang);
   request("state");
@@ -709,7 +794,7 @@ static void tick(int64_t ts, int hour, int minute, int weekday, int day, int mon
     mqtt_->publish(prefix + "/info", "{\"ip\":\"" + ip + "\",\"version\":\"" + FIRMWARE + "\",\"debug\":" + (debug_left > 0 ? "true" : "false") +
                    ",\"minutes_left\":" + std::to_string((debug_left + 59) / 60) + "}");
   }
-  if (++count % 30 == 0) for (auto &s : watch.slot) paint(s);   // values turn grey with age
+  if (++count % 30 == 0) { for (auto &s : watch.slot) paint(s); paint_house(); }   // values turn grey with age
   if (incoming_since && now - incoming_since >= 15000) {
     if (++attempts > 3) { reject("incomplete"); return; }
     incoming_since = now | 1;
@@ -807,6 +892,8 @@ static void build(lv_obj_t *tiles, lv_obj_t *t_home, lv_obj_t *t_room, lv_obj_t 
   status.temp = label_at(t_home, f.big, LV_ALIGN_TOP_MID, 0, 68);
   status.source = label_at(t_home, f.small, LV_ALIGN_TOP_MID, 0, 110);
   set_text(status.source, f.source); set_color(status.source, 0xA0A0A0);
+  for (auto &h : house.line) { h.icon = label(t_home, "", f.symbols); h.label = label(t_home, "", nullptr); }
+  house.wait = label_at(t_home, nullptr, LV_ALIGN_TOP_MID, 0, 274); set_color(house.wait, 0xA0A0A0);
   lv_obj_t **rows[] = {&status.ip, &status.wifi, &status.mqtt, &status.home, &status.version, &status.plan};
   for (int i = 0; i < 6; i++) *rows[i] = label_at(t_status, nullptr, LV_ALIGN_TOP_LEFT, 10, 58 + i * 26);
   lv_obj_set_width(status.plan, 156);

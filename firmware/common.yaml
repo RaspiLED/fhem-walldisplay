@@ -21,7 +21,8 @@ esphome:
       - lambda: |-
           rooms::build(id(tiles), id(t_home), id(t_room), id(t_list), id(t_watch), id(t_status),
                        rooms::Fonts{id(font_title)->get_lv_font(), id(font_clock)->get_lv_font(), id(font_big)->get_lv_font(), id(font_weather)->get_lv_font(),
-                                    id(font_small)->get_lv_font(), settings::v[settings::SOURCE].c_str()},
+                                    id(font_small)->get_lv_font(), id(font_clock_large)->get_lv_font(), id(font_symbols)->get_lv_font(),
+                                    settings::v[settings::SOURCE].c_str()},
                        id(mqttc), settings::v[settings::HOME],
                        []() { guest::shown = "-"; id(show_guest).execute(); });
           remote_test::setup(id(t_home));
@@ -103,6 +104,7 @@ script:
       - lambda: |-
           auto t = id(clock_time).now();
           guest::update(settings::v[settings::GUEST_PW], t.is_valid() ? t.timestamp : 0, atoi(settings::v[settings::GUEST_MIN].c_str()));
+          if (guest::changed) rooms::set_guest(guest::now.state != guest::NONE);
       - if:
           condition:
             lambda: 'return guest::changed && guest::now.state == guest::VALID;'
@@ -140,6 +142,10 @@ font:
     id: font_clock
     size: 42
     glyphs: "0123456789:-"
+  - file: "gfonts://Roboto@700"   # clock without weather and guest Wi-Fi
+    id: font_clock_large
+    size: 60
+    glyphs: "0123456789:-"
   - file: "gfonts://Roboto"
     id: font_big
     size: 32
@@ -153,6 +159,11 @@ font:
     id: font_weather
     size: 48
     glyphs: ["\uE81A", "\uF159", "\uF172", "\uE2BD", "\uF176", "\uE2CD", "\uEBDB", "\uE818"]
+  # Overview on the home page: lightbulb, power, roller_shades, thermostat, door_front, bolt
+  - file: "gfonts://Material Symbols Outlined"
+    id: font_symbols
+    size: 20
+    glyphs: ["\uE0F0", "\uE63C", "\uEC12", "\uE1FF", "\uEFFC", "\uEA0B"]
 
 lvgl:
   displays: [lcd]
@@ -182,7 +193,7 @@ lvgl:
                 bg_color: 0x000000
                 bg_opa: COVER
                 widgets:
-                  # Top: clock, date and weather (parts/rooms.h). Bottom: white for the QR code, hidden without guest Wi-Fi
+                  # Top: clock, date and weather (parts/rooms.h). Bottom: white for the QR code. Without guest Wi-Fi an overview of the house (parts/rooms.h)
                   - obj: {id: guest_paper, hidden: true, align: TOP_MID, y: 124, width: 172, height: 196, bg_color: 0xFFFFFF, bg_opa: COVER, border_width: 0, radius: 0, pad_all: 0, scrollable: false}
                   - qrcode: {id: guest_qr, align: TOP_MID, y: 126, size: 148, dark_color: 0x000000, light_color: 0xFFFFFF, text: "empty", hidden: true}
                   - label: {id: guest_ssid, align: TOP_MID, y: 274, text: "", text_color: 0x000000}

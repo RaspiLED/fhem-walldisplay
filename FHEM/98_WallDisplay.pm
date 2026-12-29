@@ -23,7 +23,7 @@ use Encode ();
 
 our (%defs, %attr, %modules, $init_done, $unicodeEncoding, $readingFnAttributes);
 
-my $WallDisplay_Version  = "1.1.0";
+my $WallDisplay_Version  = "1.2.0";
 my $WallDisplay_Protocol = 3;
 my $WallDisplay_MaxBytes = 2048;
 my @WallDisplay_DevAttr  = ("displayRoom", "displayName", "displayOptions:textField-long", "displayMonitor:textField-long");
@@ -184,7 +184,7 @@ sub WallDisplay_Detect {
 }
 
 my %WallDisplay_Options = map { $_ => 1 }
-  qw(type field id order members source channel mirror guarded dimmable power powerDelay before min max step modes fans);
+  qw(type field id order members source channel mirror guarded dimmable power powerDelay before min max step modes fans light);
 my %WallDisplay_MonitorOptions = map { $_ => 1 } qw(display field order name reading timeReading maxAge closed open);
 my %WallDisplay_MonitorKinds = (
   contact => { type => "contact", reading => "contact" },   motion => { type => "motion", reading => "occupancy" },
@@ -220,6 +220,10 @@ sub WallDisplay_Element {
   $e{type} = $k eq "wfrac" ? "climate" : $k eq "somfy" ? "shutter_estimated" : $k eq "shutter" ? "shutter"
            : $e{dim} ? "light" : $o->{guarded} ? "guarded_switch" : "switch";
   return (undef, "displayOptions: guarded only fits switches") if $o->{guarded} && $e{type} ne "guarded_switch";
+  # The home page counts lamps and other devices separately. Only a word for the display, it changes nothing about switching
+  return (undef, "displayOptions: light is 0 or 1") if defined($o->{light}) && $o->{light} !~ /^[01]$/;
+  return (undef, "displayOptions: light only fits switches") if defined($o->{light}) && $e{type} !~ /switch$/;
+  $e{lamp} = $o->{light} // ($k =~ /^(?:wled|nanoleaf)$/ || ("$n $e{name} " . AttrVal($n, "alias", "")) =~ /licht|lampe|leuchte|light|lamp/i ? 1 : 0) if $e{type} =~ /switch$/;
   if ($e{class} == 1) {
     my %l = (min => $o->{min} // 18, max => $o->{max} // 30, step => $o->{step} // 0.5,
              modes => [split(/,/, $o->{modes} // "auto,cool,heat,dry,fan")], fans => [split(/,/, $o->{fans} // "auto,1,2,3,4")]);
@@ -315,7 +319,7 @@ sub WallDisplay_Build {
     $el{$r} = join(",", map {
       my $e = $_; my $l = $e->{limits};
       my $more = $l ? sprintf(',"min":%s,"max":%s,"step":%s,"modes":[%s],"fans":[%s]', $l->{min}, $l->{max}, $l->{step},
-                              map { my $x = $_; join(",", map { qq("$_") } @$x) } $l->{modes}, $l->{fans}) : "";
+                              map { my $x = $_; join(",", map { qq("$_") } @$x) } $l->{modes}, $l->{fans}) : $e->{lamp} ? ',"lamp":true' : "";
       sprintf('{"type":"%s","name":%s,"field":"%s","device":"%s"%s}', $e->{type}, $e->{name}, $e->{field}, $e->{id}, $more);
     } @{$room{$r}});
   }
@@ -1080,7 +1084,8 @@ define Panel WallDisplay Display_MQTT</pre>
         <li>order: number for the position in the room. field: name in the state. id: name in the command.</li>
         <li>members=a,b: this element shows and switches several devices. source=a: state and commands belong to another device.
             mirror=1: the device itself is switched along, e.g. a dummy.</li>
-        <li>channel=POWER2: one relay of a Tasmota device. guarded=1: switching off needs a long press. dimmable=0: no brightness.</li>
+        <li>channel=POWER2: one relay of a Tasmota device. guarded=1: switching off needs a long press. dimmable=0: no brightness.
+            light=1 or 0: the home page counts this switch as a lamp or as another device. Default: recognised by the name (light, lamp).</li>
         <li>power=socket powerDelay=20: the light hangs on a switched socket.</li>
         <li>before="cancel x quiet|set y off": FHEM commands before every command.</li>
         <li>min, max, step, modes, fans: limits of an air conditioner.</li>
@@ -1156,7 +1161,8 @@ define Panel WallDisplay Display_MQTT</pre>
         <li>order: Zahl f&uuml;r die Position im Raum. field: Name im Zustand. id: Name im Befehl.</li>
         <li>members=a,b: Das Element zeigt und schaltet mehrere Ger&auml;te. source=a: Zustand und Befehle geh&ouml;ren zu einem anderen Ger&auml;t.
             mirror=1: Das Ger&auml;t selbst wird mitgeschaltet, z.B. ein dummy.</li>
-        <li>channel=POWER2: ein Relais eines Tasmota-Ger&auml;ts. guarded=1: Ausschalten braucht einen langen Druck. dimmable=0: ohne Helligkeit.</li>
+        <li>channel=POWER2: ein Relais eines Tasmota-Ger&auml;ts. guarded=1: Ausschalten braucht einen langen Druck. dimmable=0: ohne Helligkeit.
+            light=1 oder 0: Die Startseite z&auml;hlt diesen Schalter als Lampe oder als anderes Ger&auml;t. Vorgabe: am Namen erkannt (Licht, Lampe, Leuchte).</li>
         <li>power=Steckdose powerDelay=20: Das Licht h&auml;ngt an einer schaltbaren Steckdose.</li>
         <li>before="cancel x quiet|set y off": FHEM-Befehle vor jedem Befehl.</li>
         <li>min, max, step, modes, fans: Grenzen einer Klimaanlage.</li>

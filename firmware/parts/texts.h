@@ -18,7 +18,9 @@ enum Text {
   T_ROOMS, T_BACK, T_MORE, T_LIGHT, T_SHUTTERS, T_CLIMATE, T_WAIT_PLAN, T_MONITOR, T_NO_VALUES,
   T_ROOM_TEMP, T_MODE, T_FAN, T_AUTO, T_COOL, T_HEAT, T_DRY, T_FAN_ONLY, T_FAN_AUTO,
   T_WIFI, T_CONNECTED, T_DISCONNECTED, T_NO_ANSWER, T_PLAN, T_NONE, T_DEVICES, T_REJECTED,
-  T_ROOMS_N, T_GUEST, T_WAIT_TIME, T_EXPIRED, T_VALID_UNTIL, T_COUNT
+  T_ROOMS_N, T_GUEST, T_WAIT_TIME, T_EXPIRED, T_VALID_UNTIL, T_WAIT_FOR,
+  T_LIGHTS_N, T_LIGHTS_OFF, T_LIGHT_ON, T_LIGHTS_ON, T_DEVICES_N, T_DEVICES_OFF, T_DEVICE_ON, T_DEVICES_ON,
+  T_SHUTTERS_N, T_SHUTTERS_CLOSED, T_SHUTTER_OPEN, T_SHUTTERS_OPEN, T_CLIMATE_OFF, T_CLIMATE_ON, T_CLIMATES_ON, T_COUNT
 };
 
 static const char *const TEXTS[T_COUNT][2] = {
@@ -31,7 +33,12 @@ static const char *const TEXTS[T_COUNT][2] = {
     {"WLAN", "Wi-Fi"}, {"verbunden", "connected"}, {"getrennt", "disconnected"}, {"keine Antwort", "no answer"},
     {"Plan", "Plan"}, {"keiner", "none"}, {"Geräte", "devices"}, {"Plan abgelehnt", "Plan rejected"},
     {"Räume", "rooms"}, {"Gäste-WLAN", "Guest Wi-Fi"}, {"Warte auf Uhrzeit", "Waiting for time"}, {"Kalender abgelaufen", "Calendar expired"},
-    {"gültig bis", "valid until"},
+    {"gültig bis", "valid until"}, {"Warte auf", "Waiting for"},
+    // Home page. The number stands in front of the texts for more than one
+    {"Lichter", "Lights"}, {"Lichter aus", "Lights off"}, {"1 Licht an", "1 light on"}, {"Lichter an", "lights on"},
+    {"Geräte", "Devices"}, {"Geräte aus", "Devices off"}, {"1 Gerät an", "1 device on"}, {"Geräte an", "devices on"},
+    {"Rollläden", "Shutters"}, {"Rollläden zu", "Shutters closed"}, {"1 Rollladen offen", "1 shutter open"}, {"Rollläden offen", "shutters open"},
+    {"Klima aus", "Climate off"}, {"Klima an", "Climate on"}, {"Klimageräte an", "AC units on"},
 };
 static const char *const WEEKDAY[7][2] = {{"So", "Sun"}, {"Mo", "Mon"}, {"Di", "Tue"}, {"Mi", "Wed"}, {"Do", "Thu"}, {"Fr", "Fri"}, {"Sa", "Sat"}};
 static const char *const MONTH[12][2] = {
