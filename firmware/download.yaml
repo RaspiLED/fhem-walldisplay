@@ -1,0 +1,30 @@
+# The ready-made firmware for download: contains no data of any house, everything is entered on the setup page.
+# To build your own firmware with your own values, use example-house.yaml instead.
+substitutions:
+  device_name: wall-display
+  friendly_name: Wall Display
+  wifi_ssid: ""
+  wifi_password: ""
+  mqtt_broker: ""
+  mqtt_port: "1883"
+  mqtt_user: ""
+  mqtt_password: ""
+  mqtt_client_id: wall_display
+  mqtt_prefix: wall-display
+  language: de
+  home_name: FHEM
+  timezone: Europe/Berlin
+  weather_source: ""
+  guest_ssid: ""
+  guest_wifi_passwords: ""
+  guest_change_minutes: "0"
+  ota_password: ""
+  test_password: ""
+  remote_test: "true"
+
+packages:
+  common: !include common.yaml
+  board: !include boards/waveshare-esp32-c6-touch-lcd-1.47.yaml
+
+esphome:
+  name_add_mac_suffix: true

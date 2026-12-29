@@ -17,6 +17,7 @@ Ein kleines Touch-Display für die Wand, das die Räume eines [FHEM](https://fhe
 - Etagen und Räume mit Licht (dimmbar), Schaltern, Rollläden und Klimaanlagen
 - Schalter, die nicht aus Versehen ausgehen dürfen, zum Beispiel ein 3D-Drucker: aus nur mit langem Druck
 - Eine reine Anzeigeseite für Türen, Tore, Bewegung und Leistung
+- Einrichtung mit dem Handy, ohne die Firmware selbst zu bauen
 - Allein FHEM entscheidet, was geschaltet wird. Erlaubt sind nur Geräte mit `displayRoom`, und `neverControl` sperrt zum Beispiel Tore dauerhaft
 - Ein Selbsttest: Das Display drückt alle Tasten selbst, und FHEM prüft jeden Befehl, ohne etwas zu schalten
 
@@ -34,7 +35,7 @@ Ein anderes Board braucht eine weitere Datei in [`firmware/boards`](firmware/boa
    ```
    update all https://raw.githubusercontent.com/RaspiLED/fhem-walldisplay/main/controls_fhem-walldisplay.txt
    ```
-2. Die Firmware mit den eigenen WLAN- und MQTT-Daten bauen und über USB aufspielen.
+2. Die [fertige Firmware](https://github.com/RaspiLED/fhem-walldisplay/releases) über USB aufspielen und das Display mit dem Handy einrichten: QR-Code scannen, WLAN und FHEM eintragen.
 3. Den eigenen Geräten das Attribut `displayRoom` geben.
 
 Jeden Schritt erklärt die [Anleitung](docs/de/anleitung.md). Zum Ausprobieren ohne echte Geräte gibt es das [Demohaus](examples/fhem-example.cfg).
@@ -52,13 +53,14 @@ Jeden Schritt erklärt die [Anleitung](docs/de/anleitung.md). Zum Ausprobieren o
 
 ## Datenschutz
 
-Die eigenen Daten gehören in `firmware/secrets.yaml` und `firmware/<name>-house.yaml`. Beide ignoriert Git. Eine selbst gebaute Firmware-Datei enthält die eigenen Passwörter, bitte nie weitergeben. Deshalb gibt es hier auch keine fertigen Firmware-Dateien.
+Die eigenen Daten gehören in `firmware/secrets.yaml` und `firmware/<name>-house.yaml`. Beide ignoriert Git. Eine selbst gebaute Firmware-Datei enthält die eigenen Passwörter, bitte nie weitergeben. Die fertigen Dateien bei den Releases baut GitHub direkt aus diesem Quelltext, sie enthalten keine Zugangsdaten.
 
 ## Lizenz
 
 - FHEM-Modul: GNU GPL Version 2 oder später ([Text](LICENSES/GPL-2.0.txt))
 - Firmware: GNU GPL Version 3 oder später ([Text](LICENSES/GPL-3.0.txt)), weil der C++-Teil von ESPHome diese Lizenz hat
 - Touch-Treiber `axs5106l` und Startsequenz des Displays: MIT, von [Jogyjo](https://github.com/Jogyjo/esphome-waveshare-esp32-c6-touch-lcd-1.47) ([Text](LICENSES/MIT-Jogyjo.txt)), auf Grundlage von [Monitor-Buddy](https://github.com/IdefixRC/Monitor-Buddy) von IdefixRC ([Text](LICENSES/MIT-Monitor-Buddy.txt))
+- Die fertige Firmware enthält weitere freie Software und Schriften, deren Lizenzen liegen bei jedem Release in `licenses.zip`
 - Alles andere: GNU GPL Version 2 oder später
 
 Ohne jede Gewährleistung. Kein offizieller Teil von FHEM, ESPHome oder Waveshare. Idee, Test und Betrieb: RaspiLED, entstanden mit Hilfe von Claude (KI).

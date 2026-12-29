@@ -8,7 +8,7 @@ Geprüft mit FHEM (Featurelevel 6.5), Perl 5.34 und ESPHome 2026.12.2.
 
 - FHEM mit einem `MQTT2_SERVER`, den das Display im WLAN erreicht. Liegt das Display in einem eigenen Netz für Geräte, muss die Firewall diese eine Verbindung zu FHEM erlauben.
 - Ein [unterstütztes Board](../../hardware/waveshare-esp32-c6-touch-lcd-1.47.de.md) und ein USB-Kabel mit Datenleitungen
-- Einen Rechner mit Python und [ESPHome](https://esphome.io/guides/installing_esphome)
+- Einen Rechner mit Chrome oder Edge. Nur wer die Firmware selbst baut, braucht Python und [ESPHome](https://esphome.io/guides/installing_esphome)
 
 ## 2. FHEM vorbereiten
 
@@ -37,7 +37,32 @@ define Panel WallDisplay Display_MQTT
 ```
 Hat autocreate schon ein Gerät mit dieser Kennung angelegt, kann man es behalten und nur die `readingList` anpassen.
 
-## 3. Firmware bauen
+## 3. Firmware aufspielen
+
+### Fertige Firmware (empfohlen)
+
+1. Bei den [Releases](https://github.com/RaspiLED/fhem-walldisplay/releases) die Datei `walldisplay-…-factory.bin` für das eigene Board laden.
+2. Das Board per USB anschließen und in Chrome oder Edge [web.esphome.io](https://web.esphome.io) öffnen: **Connect**, den Anschluss wählen, **Install** und die Datei auswählen. Oder mit [esptool](https://docs.espressif.com/projects/esptool/) aufspielen:
+   ```bash
+   esptool --chip esp32c6 write-flash 0x0 walldisplay-0.6.0-waveshare-esp32-c6-touch-lcd-1.47-factory.bin
+   ```
+3. Das Display öffnet jetzt ein eigenes WLAN und zeigt dafür einen QR-Code, den Namen und ein zufälliges Passwort. Den QR-Code mit dem Handy scannen.
+4. Meist öffnet sich die Einrichtungsseite von selbst, sonst im Browser `http://192.168.4.1` eingeben. Meldet das Handy „kein Internet“, trotzdem verbunden bleiben.
+5. WLAN, Adresse von FHEM sowie MQTT-Benutzer und Passwort eintragen und speichern. Das Display startet neu und verbindet sich.
+
+![Einrichtungsseite am Display](../images/setup.png)
+
+**Etwas ändern:** Die BOOT-Taste am Board 5 Sekunden halten und loslassen, dann öffnet sich die Einrichtung wieder. Gespeicherte Passwörter zeigt die Seite nicht an, leere Felder lassen sie unverändert. Dort lässt sich auch alles löschen, zum Beispiel vor dem Weitergeben.
+
+**WLAN nicht erreicht:** Klappt nach dem Speichern zwei Minuten lang keine Verbindung, öffnet das Display die Einrichtung von selbst wieder. Es braucht ein WLAN mit 2,4 GHz.
+
+**Neue Version:** Die neue `factory`-Datei genauso über USB aufspielen, die Einstellungen bleiben erhalten (die Option zum Löschen dabei nicht wählen). Bei esptool darf nicht `erase-flash` benutzt werden. Wer ein Passwort für Updates über WLAN eingetragen hat, kann mit ESPHome auch die `ota`-Datei nehmen.
+
+**Mehrere Displays:** Jedes braucht unter „Mehr“ eine eigene MQTT-Kennung und einen eigenen Anfang der Topics.
+
+**Sicherheit:** Die Einrichtungsseite gibt es nur im eigenen WLAN des Displays, nie im Heimnetz. Die Zugangsdaten liegen unverschlüsselt im Speicher des Boards. Wer das Board in der Hand hat, kann sie auslesen.
+
+### Selbst bauen
 
 ```bash
 git clone https://github.com/RaspiLED/fhem-walldisplay.git
@@ -50,6 +75,8 @@ In `my-house.yaml` die Adresse von FHEM eintragen, in `secrets.yaml` WLAN, MQTT 
 esphome run my-house.yaml
 ```
 Spätere Versionen gehen über WLAN. Danach das Display etwa 90 Sekunden in Ruhe lassen: Wird es vorher neu gestartet, kehrt es zur alten Version zurück. Bei manchen Boards startet schon das Öffnen des USB-Anschlusses das Board neu.
+
+Auch eine selbst gebaute Firmware hat die Einrichtungsseite. Was dort gespeichert ist, gilt vor den eingebauten Werten, bis man dort alles löscht.
 
 **Gäste-WLAN:** `guest_wifi_passwords` ist leer (kein QR-Code), `"*=Passwort"` (immer gleich) oder eine Liste mit einem Passwort je Monat: `"2027-01=Passwort1;2027-02=Passwort2;"`. Wer am Display steht, kann das Passwort lesen.
 
@@ -99,6 +126,8 @@ Das Display öffnet jeden Raum, drückt jede Taste und meldet die Befehle. FHEM 
 
 `set Panel selftest <Gerät>` schaltet ein Licht oder einen Schalter **wirklich** um und zurück. `set Panel press <Gerät> <Taste>` drückt eine einzelne Taste **wirklich**.
 
+Bildschirmfotos mit `tools/display_test.py` gehen nur, wenn auf der Einrichtungsseite oder in `secrets.yaml` ein Testpasswort steht.
+
 Mit `remote_test: "false"` in `my-house.yaml` fehlt der Testzugang ganz. Dann geht auch der Selbsttest nicht.
 
 ## 6. Wenn etwas nicht geht
@@ -115,7 +144,7 @@ Geräte aus einer Datei, die mit `include` gelesen wurde, schreibt FHEM beim Spe
 
 ## Anderes Board
 
-1. Eine Datei in `firmware/boards` kopieren und Chip, Anschlüsse, Display (id `lcd`), Touch (id `touch`) und Beleuchtung anpassen.
+1. Eine Datei in `firmware/boards` kopieren und Chip, Anschlüsse, Display (id `lcd`), Touch (id `touch`) und Beleuchtung anpassen. Eine Taste sollte das Skript `enter_setup` aufrufen, sonst öffnet sich die Einrichtung nur beim ersten Start.
 2. In `my-house.yaml` diese Datei bei `board:` eintragen.
 3. Die Seiten sind für 172 x 320 Pixel gezeichnet. Bei anderer Größe müssen auch die Maße in `common.yaml`, `parts/rooms.h` und `parts/remote_test.h` angepasst werden.
 

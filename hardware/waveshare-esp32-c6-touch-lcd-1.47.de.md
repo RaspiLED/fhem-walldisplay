@@ -18,7 +18,7 @@ Beim Kauf auf die **Touch**-Version achten. Das ähnliche ESP32-C6-LCD-1.47 hat 
 | Beleuchtung | 23 |
 | I2C SDA / SCL | 18 / 19 |
 | Touch Reset | 20 |
-| BOOT-Taste (blättert weiter) | 9 |
+| BOOT-Taste (blättert weiter, 5 Sekunden halten öffnet die Einrichtung) | 9 |
 
 Gelötet werden muss nichts.
 

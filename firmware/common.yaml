@@ -1,23 +1,31 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Wall display for FHEM (or any home automation that speaks docs/en/protocol.md).
 # Nothing in here belongs to a certain house or board, see example-house.yaml and boards/.
-substitutions:
-  guest_wifi_passwords: !secret guest_wifi_passwords
-
 esphome:
   name: ${device_name}
   friendly_name: ${friendly_name}
-  includes: [parts/texts.h, parts/guest.h, parts/rooms.h, parts/self_test.h, parts/remote_test.h]
+  includes: [parts/texts.h, parts/guest.h, parts/rooms.h, parts/self_test.h, parts/remote_test.h, parts/settings.h, parts/page.h, parts/portal.h]
   on_boot:
-    priority: -200
-    then:
+    # Settings first, because the MQTT topics depend on them. Built-in values, replaced by those from the setup page
+    - priority: 600
+      then:
+        - lambda: |-
+            const char *built_in[settings::COUNT] = {
+              R"x(${wifi_ssid})x", R"x(${wifi_password})x", R"x(${mqtt_broker})x", "${mqtt_port}", R"x(${mqtt_user})x", R"x(${mqtt_password})x",
+              "${mqtt_client_id}", "${mqtt_prefix}", "${home_name}", "", "${weather_source}", "${language}",
+              R"x(${guest_ssid})x", R"x(${guest_wifi_passwords})x", "${guest_change_minutes}", R"x(${ota_password})x", R"x(${test_password})x"};
+            for (int i = 0; i < settings::COUNT; i++) settings::v[i] = built_in[i];
+            portal::apply(id(mqttc), id(updates));
+    - priority: -200
+      then:
       - lambda: |-
           rooms::build(id(tiles), id(t_home), id(t_room), id(t_list), id(t_watch), id(t_status),
                        rooms::Fonts{id(font_title)->get_lv_font(), id(font_clock)->get_lv_font(), id(font_big)->get_lv_font(), id(font_weather)->get_lv_font(),
-                                    id(font_small)->get_lv_font(), "${weather_source}"},
-                       id(mqttc), "${home_name}",
+                                    id(font_small)->get_lv_font(), settings::v[settings::SOURCE].c_str()},
+                       id(mqttc), settings::v[settings::HOME],
                        []() { guest::shown = "-"; id(show_guest).execute(); });
           remote_test::setup(id(t_home));
+          portal::start();
 
 logger:
   level: INFO
@@ -25,22 +33,23 @@ logger:
 external_components:
   - source: {type: local, path: components}
 
+# Wi-Fi and MQTT get their real values and are switched on in parts/portal.h
+device_setup:
+
 wifi:
-  ssid: !secret wifi_ssid
-  password: !secret wifi_password
+  enable_on_boot: false
+  networks: [{ssid: "not-set-up", password: "not-set-up"}]
   power_save_mode: none
 
 ota:
   - platform: esphome
-    password: !secret ota_password
+    id: updates
+    password: ""
 
 mqtt:
   id: mqttc
-  broker: ${mqtt_broker}
-  port: ${mqtt_port}
-  username: !secret mqtt_user
-  password: !secret mqtt_password
-  client_id: ${mqtt_client_id}
+  enable_on_boot: false
+  broker: "not-set-up"
   topic_prefix: ${mqtt_prefix}
   discovery: false
   log_topic: null
@@ -59,12 +68,11 @@ time:
 # Screenshots, simulated taps and the self test. Compiled in only if enabled, and even then off until debug is switched on
 remote_test:
   enabled: ${remote_test}
-  password: !secret test_password
 
 interval:
   - interval: 20ms
     then:
-      - lambda: remote_test::loop();
+      - lambda: remote_test::loop(); portal::loop();
   - interval: 1s
     then:
       - lambda: |-
@@ -86,18 +94,22 @@ script:
     parameters: {by: int}
     then:
       - lambda: rooms::turn(by);
+  - id: enter_setup
+    then:
+      - logger.log: "Setup requested"
+      - lambda: portal::enter();
   - id: show_guest
     then:
       - lambda: |-
           auto t = id(clock_time).now();
-          guest::update(R"x(${guest_wifi_passwords})x", t.is_valid() ? t.timestamp : 0, ${guest_change_minutes});
+          guest::update(settings::v[settings::GUEST_PW], t.is_valid() ? t.timestamp : 0, atoi(settings::v[settings::GUEST_MIN].c_str()));
       - if:
           condition:
             lambda: 'return guest::changed && guest::now.state == guest::VALID;'
           then:
-            - lvgl.qrcode.update: {id: guest_qr, text: !lambda 'return guest::qr_text(R"x(${guest_ssid})x", guest::now.password);'}
+            - lvgl.qrcode.update: {id: guest_qr, text: !lambda 'return guest::qr_text(settings::v[settings::GUEST_SSID], guest::now.password);'}
             - lvgl.widget.show: [guest_paper, guest_qr]
-            - lvgl.label.update: {id: guest_ssid, text: "${guest_ssid}"}
+            - lvgl.label.update: {id: guest_ssid, text: !lambda 'return settings::v[settings::GUEST_SSID];'}
             - lvgl.label.update: {id: guest_pw, text: !lambda 'return guest::now.password;'}
             - lvgl.label.update: {id: guest_until, text: !lambda 'return guest::now.until;'}
       - if:

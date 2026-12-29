@@ -8,7 +8,7 @@ Tested with FHEM (feature level 6.5), Perl 5.34 and ESPHome 2026.12.2.
 
 - FHEM with an `MQTT2_SERVER` that the display can reach over Wi-Fi. If the display is in a separate network for devices, the firewall must allow this one connection to FHEM.
 - A [supported board](../../hardware/waveshare-esp32-c6-touch-lcd-1.47.md) and a USB cable with data lines
-- A computer with Python and [ESPHome](https://esphome.io/guides/installing_esphome)
+- A computer with Chrome or Edge. Only if you build the firmware yourself, you need Python and [ESPHome](https://esphome.io/guides/installing_esphome)
 
 ## 2. Prepare FHEM
 
@@ -37,7 +37,32 @@ define Panel WallDisplay Display_MQTT
 ```
 If autocreate has already made a device with this id, you can keep it and only change its `readingList`.
 
-## 3. Build the firmware
+## 3. Install the firmware
+
+### Ready-made firmware (recommended)
+
+1. Download the file `walldisplay-…-factory.bin` for your board from the [releases](https://github.com/RaspiLED/fhem-walldisplay/releases).
+2. Connect the board over USB and open [web.esphome.io](https://web.esphome.io) in Chrome or Edge: **Connect**, choose the port, **Install** and select the file. Or use [esptool](https://docs.espressif.com/projects/esptool/):
+   ```bash
+   esptool --chip esp32c6 write-flash 0x0 walldisplay-0.6.0-waveshare-esp32-c6-touch-lcd-1.47-factory.bin
+   ```
+3. The display now opens its own Wi-Fi and shows a QR code, the name and a random password for it. Scan the QR code with your phone.
+4. The setup page usually opens by itself, otherwise enter `http://192.168.4.1` in the browser. If the phone reports "no internet", stay connected anyway.
+5. Enter Wi-Fi, the address of FHEM, and the MQTT user and password, then save. The display restarts and connects.
+
+![Setup page on the display](../images/setup.png)
+
+**Change something:** hold the BOOT key on the board for 5 seconds and let go, and the setup opens again. The page does not show saved passwords, empty fields leave them unchanged. You can also erase everything there, for example before giving the display away.
+
+**Wi-Fi not reached:** if there is no connection for two minutes after saving, the display opens the setup again by itself. It needs a 2.4 GHz network.
+
+**New version:** install the new `factory` file over USB in the same way, the settings are kept (do not choose the option to erase). With esptool do not use `erase-flash`. If you have set a password for updates over Wi-Fi, you can also install the `ota` file with ESPHome.
+
+**Several displays:** each one needs its own MQTT client id and its own start of the topics under "More".
+
+**Security:** the setup page only exists in the display's own Wi-Fi, never in your home network. The credentials are stored unencrypted in the memory of the board. Anyone holding the board can read them.
+
+### Build it yourself
 
 ```bash
 git clone https://github.com/RaspiLED/fhem-walldisplay.git
@@ -50,6 +75,8 @@ Enter the address of FHEM in `my-house.yaml`, and Wi-Fi, MQTT and your own passw
 esphome run my-house.yaml
 ```
 Later versions are installed over Wi-Fi. Leave the display alone for about 90 seconds afterwards: if it is restarted earlier, it returns to the old version. With some boards, just opening the USB port restarts the board.
+
+A firmware you built yourself has the setup page too. What is saved there counts before the built-in values, until you erase everything there.
 
 **Guest Wi-Fi:** `guest_wifi_passwords` is empty (no QR code), `"*=password"` (always the same) or a list with one password per month: `"2027-01=password1;2027-02=password2;"`. Anyone in front of the display can read the password.
 
@@ -99,6 +126,8 @@ The display opens every room, presses every key and reports the commands. FHEM c
 
 `set Panel selftest <device>` **really** switches one light or switch over and back. `set Panel press <device> <key>` **really** presses a single key.
 
+Screenshots with `tools/display_test.py` only work if a test password is set on the setup page or in `secrets.yaml`.
+
 With `remote_test: "false"` in `my-house.yaml` the test access is left out completely. The self test does not work then.
 
 ## 6. If something does not work
@@ -115,7 +144,7 @@ FHEM does not save devices from a file read with `include` to `fhem.cfg`. The ex
 
 ## Another board
 
-1. Copy a file in `firmware/boards` and change chip, pins, display (id `lcd`), touch (id `touch`) and backlight.
+1. Copy a file in `firmware/boards` and change chip, pins, display (id `lcd`), touch (id `touch`) and backlight. A key should call the script `enter_setup`, otherwise the setup only opens on the first start.
 2. Enter this file at `board:` in `my-house.yaml`.
 3. The pages are drawn for 172 x 320 pixels. For another size the dimensions in `common.yaml`, `parts/rooms.h` and `parts/remote_test.h` must be changed too.
 

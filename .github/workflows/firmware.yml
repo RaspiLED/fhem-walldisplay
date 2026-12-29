@@ -1,0 +1,61 @@
+# Builds the ready-made firmware from this public source, so it cannot contain anybody's private data.
+# A tag like v0.6.0 creates a draft release with the files. It becomes public only when it is published by hand.
+name: Firmware
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      BOARD: waveshare-esp32-c6-touch-lcd-1.47
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - name: Version
+        run: |
+          v=$(sed -n 's/.*FIRMWARE.*"\([0-9.]*\)".*/\1/p' firmware/parts/rooms.h | head -1)
+          test -n "$v"
+          if [ "$GITHUB_REF_TYPE" = tag ] && [ "$GITHUB_REF_NAME" != "v$v" ]; then echo "Tag and firmware version $v differ"; exit 1; fi
+          echo "VERSION=$v" >> "$GITHUB_ENV"
+      - run: pip install esphome==2026.12.2
+      - run: python tools/make_page.py && git diff --exit-code
+      - run: esphome compile firmware/download.yaml
+      - name: Collect files
+        run: |
+          bin=$(find firmware/.esphome -name firmware.factory.bin | head -1)
+          build=$(dirname "$(dirname "$bin")")
+          mkdir dist
+          cp "$bin" "dist/walldisplay-$VERSION-$BOARD-factory.bin"
+          cp "$(dirname "$bin")/firmware.ota.bin" "dist/walldisplay-$VERSION-$BOARD-ota.bin"
+          tools/collect_licenses.sh "$build" licenses
+          (cd licenses && zip -qr ../dist/licenses.zip .)
+          (cd dist && sha256sum * > SHA256SUMS && cat SHA256SUMS)
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: firmware
+          path: dist/
+  release:
+    if: github.ref_type == 'tag'
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: firmware
+          path: dist
+      - name: Draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --draft --title "Firmware ${GITHUB_REF_NAME#v}" --notes "New display: install the factory file over USB, see docs. Source code: this tag. Neues Display: factory-Datei per USB aufspielen, siehe Anleitung."

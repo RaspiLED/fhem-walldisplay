@@ -7,6 +7,7 @@
 // The guest page shows a password: the device itself refuses pictures and texts of it.
 #include "rooms.h"
 #include "self_test.h"
+#include "settings.h"
 
 namespace remote_test {
 #ifndef USE_REMOTE_TEST
@@ -218,7 +219,8 @@ static bool allowed(httpd_req_t *r, const std::string &body) {
   if (httpd_req_get_hdr_value_str(r, "X-Auth", sent, sizeof(sent)) != ESP_OK || strlen(sent) != 64) return false;
   std::string m = std::string(used) + "\n" + r->uri + "\n" + body;
   esphome::hmac_sha256::HmacSHA256 h;
-  h.init(REMOTE_TEST_PASSWORD, strlen(REMOTE_TEST_PASSWORD));
+  const std::string &key = settings::test_key;
+  h.init(key.data(), key.size());
   h.add(m.data(), m.size()); h.calculate();
   char want[65]; h.get_hex(want);
   uint8_t diff = 0;

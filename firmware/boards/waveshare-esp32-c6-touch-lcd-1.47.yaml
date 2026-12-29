@@ -15,6 +15,11 @@ binary_sensor:
     on_press:
       - logger.log: "BOOT key"
       - script.execute: {id: turn_page, by: 1}
+    on_click:   # hold for 5 seconds, then let go: setup page
+      - min_length: 5s
+        max_length: 60s
+        then:
+          - script.execute: enter_setup
 
 i2c:
   sda: GPIO18

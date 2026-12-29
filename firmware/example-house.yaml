@@ -8,12 +8,21 @@ substitutions:
   mqtt_port: "1883"
   mqtt_client_id: wall_display       # the same as in: define ... MQTT2_DEVICE wall_display
   mqtt_prefix: wall-display          # start of all topics
+  language: de                       # de or en, until the first plan arrives
   home_name: FHEM                    # name of the home automation on the status page
   timezone: Europe/Berlin
   weather_source: ""                 # credit for the weather data on the home page, e.g. "Datenbasis: Deutscher Wetterdienst"
   guest_ssid: Example-Guest
   guest_change_minutes: "0"          # monthly passwords: minutes after midnight on the first when the new one starts
   remote_test: "true"                # screenshots and self test, still off until switched on from FHEM
+  # from secrets.yaml
+  wifi_ssid: !secret wifi_ssid
+  wifi_password: !secret wifi_password
+  mqtt_user: !secret mqtt_user
+  mqtt_password: !secret mqtt_password
+  ota_password: !secret ota_password
+  test_password: !secret test_password
+  guest_wifi_passwords: !secret guest_wifi_passwords
 
 packages:
   common: !include common.yaml

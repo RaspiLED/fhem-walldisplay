@@ -18,7 +18,7 @@ Make sure to get the **Touch** version. The similar ESP32-C6-LCD-1.47 has no tou
 | Backlight | 23 |
 | I2C SDA / SCL | 18 / 19 |
 | Touch reset | 20 |
-| BOOT key (turns the page) | 9 |
+| BOOT key (turns the page, hold for 5 seconds to open the setup) | 9 |
 
 Nothing has to be soldered.
 
