@@ -17,7 +17,7 @@ if(t===null||t=='length')throw 0;var ok=t=='ok'||t=='restarting';if(ok)after(u);
 async function after(u){if(u=='/erase'){await sleep(50);msg.textContent=T('Gelöscht. Das Display startet neu.','Erased. The display restarts.');return}
 await sleep(5000);var j=await values(45,function(j){return j.setup||j.wifi&&j.mqtt||j.wifi&&++seen>12});
 msg.textContent=!j?T('Keine Antwort nach dem Neustart. Was am Display steht, gilt.','No answer after the restart. Please look at the display.'):j.setup?T('WLAN nicht erreicht. Bitte Name und Passwort prüfen und neu verbinden.','Wi-Fi not reached. Please check name and password and connect again.')
-:T('Mit dem WLAN verbunden, Adresse ','Connected to Wi-Fi, address ')+j.ip+'. '+(j.mqtt?T('FHEM ist verbunden. Fertig.','FHEM is connected. Done.'):T('FHEM antwortet noch nicht. Bitte Adresse, Port, Benutzer und Passwort prüfen.','FHEM does not answer yet. Please check address, port, user and password.'))}
+:T('Mit dem WLAN verbunden, Adresse ','Connected to Wi-Fi, address ')+j.ip+'. '+(j.mqtt?T('MQTT ist mit FHEM verbunden. Fertig.','MQTT is connected to FHEM. Done.'):T('MQTT ist noch nicht mit FHEM verbunden. Bitte Adresse, Port, Benutzer und Passwort prüfen.','MQTT is not connected to FHEM yet. Please check address, port, user and password.'))}
 var seen=0;
 go.onclick=async function(){try{port=await navigator.serial.requestPort({filters:[{usbVendorId:0x303a}]})}catch(e){return}
 go.disabled=true;msg.textContent=T('Verbinde ...','Connecting ...');

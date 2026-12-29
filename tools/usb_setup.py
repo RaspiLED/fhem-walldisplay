@@ -112,7 +112,9 @@ def show(j):
         print(t("Noch nicht eingerichtet, oder die Einrichtung ist offen.", "Not set up yet, or the setup is open."))
         return
     print((t("WLAN verbunden, Adresse ", "Wi-Fi connected, address ") + j["ip"]) if j["wifi"] else t("WLAN nicht verbunden", "Wi-Fi not connected"))
-    print(t("FHEM verbunden", "FHEM connected") if j["mqtt"] else t("FHEM nicht verbunden", "FHEM not connected"))
+    server = f'{j["values"]["host"]}:{j["values"]["port"]}'
+    print((t("MQTT verbunden mit FHEM, ", "MQTT connected to FHEM, ") if j["mqtt"] else t("MQTT nicht verbunden mit FHEM, ", "MQTT not connected to FHEM, ")) + server)
+    print(t("MQTT-Kennung ", "MQTT client id ") + j["values"]["client"] + t(", Topics ", ", topics ") + j["values"]["prefix"] + "/...")
 
 
 def ask(names, j, changes):
