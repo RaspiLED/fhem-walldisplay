@@ -112,7 +112,9 @@ def show(j):
 
 def ask(names, j, changes):
     if "ssid" in names and j["networks"]:
-        print(t("Gefundene WLANs: ", "Networks found: ") + ", ".join(j["networks"]))
+        print(t("Gefundene WLANs, Nummer oder Name eingeben:", "Networks found, enter number or name:"))
+        for i, name in enumerate(j["networks"], 1):
+            print(f"  {i}  {name}")
     for n in names:
         old, label = j["values"][n], FIELDS[n][0 if GERMAN else 1]
         if isinstance(old, bool):
@@ -126,6 +128,14 @@ def ask(names, j, changes):
                 changes[n] = new
         else:
             new = input(f"{label} [{changes.get(n, old)}]: ").strip()
+            if n == "ssid" and new and j["networks"] and new not in j["networks"]:
+                if new.isdigit() and 1 <= int(new) <= len(j["networks"]):
+                    new = j["networks"][int(new) - 1]
+                    print("  " + new)
+                else:
+                    print(t("  Dieses WLAN wurde nicht gefunden. Bitte die Schreibweise prüfen.", "  This network was not found. Please check the spelling."))
+                    again = input(f"{label} [{new}]: ").strip()
+                    new = j["networks"][int(again) - 1] if again.isdigit() and 1 <= int(again) <= len(j["networks"]) else again or new
             if new:
                 changes[n] = "" if new == "-" else new
 
