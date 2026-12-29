@@ -94,6 +94,8 @@ Passwords do not appear while you type. If several boards are plugged in, choose
 
 **Wi-Fi not reached:** if there is no connection for two minutes after saving, the display opens the setup again by itself.
 
+**MQTT client id changed:** if FHEM then shows the display as `offline` although the rooms appear, restart the display once. The old connection said goodbye only after the new one was up.
+
 **New version:** install the new `factory` file over USB in the same way, the settings are kept (do not choose the option to erase). With esptool do not use `erase-flash`. If you have set a password for updates over Wi-Fi, you can also install the `ota` file with ESPHome.
 
 **Several displays:** each one needs its own MQTT client id and its own start of the topics. Both are under "More" on the page, and in the terminal with `--all`.

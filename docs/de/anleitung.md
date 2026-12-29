@@ -94,6 +94,8 @@ Passwörter erscheinen beim Tippen nicht. Stecken mehrere Boards am Rechner, wä
 
 **WLAN nicht erreicht:** Klappt nach dem Speichern zwei Minuten lang keine Verbindung, öffnet das Display die Einrichtung von selbst wieder.
 
+**MQTT-Kennung geändert:** Zeigt FHEM das Display danach als `offline`, obwohl die Räume erscheinen, das Display einmal neu starten. Die alte Verbindung hat sich dann erst nach der neuen abgemeldet.
+
 **Neue Version:** Die neue `factory`-Datei genauso über USB aufspielen, die Einstellungen bleiben erhalten (die Option zum Löschen dabei nicht wählen). Bei esptool darf nicht `erase-flash` benutzt werden. Wer ein Passwort für Updates über WLAN eingetragen hat, kann mit ESPHome auch die `ota`-Datei nehmen.
 
 **Mehrere Displays:** Jedes braucht eine eigene MQTT-Kennung und einen eigenen Anfang der Topics. Beides steht auf der Seite unter „Mehr“ und im Terminal bei `--all`.
