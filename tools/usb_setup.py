@@ -4,6 +4,7 @@
 
   python3 usb_setup.py            ask for Wi-Fi and FHEM
   python3 usb_setup.py --all      ask for everything, also guest Wi-Fi, time zone and MQTT names
+  python3 usb_setup.py --file F   take settings from a file, one name=value per line, e.g. guest_ssid=MyGuests
   python3 usb_setup.py --status   only show what is set up and whether it is connected
   python3 usb_setup.py --erase    erase all settings
 
@@ -153,13 +154,28 @@ def ask(names, j, changes):
                 changes[n] = "" if new == "-" else new
 
 
+def read_file(name):
+    given = {}
+    with open(name, encoding="utf-8") as f:
+        for line in f:
+            key, sign, value = line.strip().partition("=")
+            if not key or key.startswith("#"):
+                continue
+            if not sign or key not in FIELDS:
+                sys.exit(t("Unbekannte Angabe in der Datei, erlaubt sind: ", "Unknown entry in the file, allowed are: ") + ", ".join(FIELDS))
+            given[key] = value
+    return given
+
+
 def main():
     a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     a.add_argument("--port")
     a.add_argument("--all", action="store_true")
+    a.add_argument("--file")
     a.add_argument("--status", action="store_true")
     a.add_argument("--erase", action="store_true")
     a = a.parse_args()
+    given = read_file(a.file) if a.file else {}
     print(t("Verbinde, das Display startet dabei neu ...", "Connecting, this restarts the display ..."))
     d = Display(a.port)
     j = d.values(25, lambda j: j["ready"])
@@ -175,8 +191,11 @@ def main():
             return
         ok = d.command("setup erase", 6) == "ok"
         sys.exit(0 if ok and not print(t("Gelöscht, das Display startet neu.", "Erased, the display restarts.")) else t("Löschen fehlgeschlagen.", "Erasing failed."))
-    print(t("Leer lassen behält den Wert in Klammern, - löscht ihn.", "Leave empty to keep the value in brackets, - deletes it."))
-    names, changes, groups = list(MAIN), {}, MORE if a.all else ()
+    if given:
+        print(t("Aus der Datei: ", "From the file: ") + ", ".join(FIELDS[n][0 if GERMAN else 1] for n in given))
+    else:
+        print(t("Leer lassen behält den Wert in Klammern, - löscht ihn.", "Leave empty to keep the value in brackets, - deletes it."))
+    names, changes, groups = [] if given else list(MAIN), dict(given), MORE if a.all else ()
     while True:
         ask(names, j, changes)
         for de, en, fields in groups:

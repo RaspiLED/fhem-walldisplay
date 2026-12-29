@@ -82,6 +82,7 @@ Das geht jederzeit, auch ohne BOOT-Taste. Beim Verbinden startet das Display neu
 ```bash
 python3 tools/usb_setup.py            # fragt WLAN und FHEM ab
 python3 tools/usb_setup.py --all      # fragt alles ab, auch Gäste-WLAN, Zeitzone und MQTT-Kennung
+python3 tools/usb_setup.py --file F   # nimmt Werte aus einer Datei, je Zeile name=wert, praktisch für viele Gäste-Passwörter
 python3 tools/usb_setup.py --status   # zeigt, ob WLAN und FHEM verbunden sind
 python3 tools/usb_setup.py --erase    # löscht alle Einstellungen
 ```

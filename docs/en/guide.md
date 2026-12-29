@@ -82,6 +82,7 @@ This works at any time, also without the BOOT key. The display restarts when you
 ```bash
 python3 tools/usb_setup.py            # asks for Wi-Fi and FHEM
 python3 tools/usb_setup.py --all      # asks for everything, also guest Wi-Fi, time zone and MQTT client id
+python3 tools/usb_setup.py --file F   # takes values from a file, one name=value per line, handy for many guest passwords
 python3 tools/usb_setup.py --status   # shows whether Wi-Fi and FHEM are connected
 python3 tools/usb_setup.py --erase    # erases all settings
 ```
