@@ -21,6 +21,11 @@ import urllib.parse
 import serial
 from serial.tools import list_ports
 
+try:
+    import readline  # noqa: F401  lets the backspace key work in lines that wrap
+except ImportError:
+    pass
+
 GERMAN = (os.environ.get("LC_ALL") or os.environ.get("LC_MESSAGES") or os.environ.get("LANG") or locale.getlocale()[0] or "").startswith("de")
 MAIN = ("ssid", "wifi_pw", "host", "port", "user", "mqtt_pw")
 FIELDS = {
@@ -166,6 +171,10 @@ def main():
     names, changes = list(FIELDS) if a.all else list(MAIN), {}
     while True:
         ask(names, j, changes)
+        now = {n: changes.get(n, j["values"][n]) for n in ("ssid", "host", "port", "user")}
+        print(t("WLAN: {ssid}   FHEM: {host}   Port: {port}   Benutzer: {user}", "Wi-Fi: {ssid}   FHEM: {host}   Port: {port}   User: {user}").format(**now))
+        if input(t("Speichern? (Enter = ja, n = noch einmal eingeben) ", "Save? (Enter = yes, n = enter again) ")).strip().lower().startswith("n"):
+            continue
         form = urllib.parse.urlencode(changes)
         for _ in range(4):   # again if something got lost on the way
             r = d.command(f"setup save {len(form)} {form}", 3)
