@@ -36,6 +36,8 @@ FIELDS = {
     "test_pw": ("Passwort für Bildschirmfotos, ab 16 Zeichen", "Password for screenshots, from 16 characters"),
 }
 
+saved = False
+
 
 def t(de, en):
     return de if GERMAN else en
@@ -166,6 +168,8 @@ def main():
             names = [r]
         else:
             sys.exit(t("Speichern fehlgeschlagen, bitte noch einmal versuchen: ", "Saving failed, please try again: ") + (r or t("keine Antwort", "no answer")))
+    global saved
+    saved = True
     print(t("Gespeichert, das Display startet neu und verbindet sich ...", "Saved, the display restarts and connects ..."))
     time.sleep(4)
     # The display opens the setup again if it does not reach the Wi-Fi within two minutes
@@ -185,4 +189,4 @@ if __name__ == "__main__":
     try:
         main()
     except (KeyboardInterrupt, EOFError):
-        sys.exit("\n" + t("Abgebrochen, nichts gespeichert.", "Cancelled, nothing saved."))
+        sys.exit("\n" + (t("Abgebrochen, die Eingaben sind aber schon gespeichert.", "Cancelled, but the settings are already saved.") if saved else t("Abgebrochen, nichts gespeichert.", "Cancelled, nothing saved.")))
