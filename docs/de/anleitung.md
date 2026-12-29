@@ -87,7 +87,7 @@ python3 tools/usb_setup.py --status   # zeigt, ob WLAN und FHEM verbunden sind
 python3 tools/usb_setup.py --erase    # löscht alle Einstellungen
 ```
 
-Passwörter erscheinen beim Tippen nicht. Stecken mehrere Boards am Rechner, wählt `--port` das richtige aus. Unter Linux muss der Benutzer den Anschluss öffnen dürfen, meist über die Gruppe `dialout`.
+Passwörter erscheinen beim Tippen nicht. Bei `--file` stehen sie im Klartext in der Datei: danach löschen und nie ins Repository legen. Stecken mehrere Boards am Rechner, wählt `--port` das richtige aus. Unter Linux muss der Benutzer den Anschluss öffnen dürfen, meist über die Gruppe `dialout`.
 
 ### Gut zu wissen
 

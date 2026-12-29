@@ -87,7 +87,7 @@ python3 tools/usb_setup.py --status   # shows whether Wi-Fi and FHEM are connect
 python3 tools/usb_setup.py --erase    # erases all settings
 ```
 
-Passwords do not appear while you type. If several boards are plugged in, choose one with `--port`. On Linux your user must be allowed to open the port, usually through the group `dialout`.
+Passwords do not appear while you type. With `--file` they are in the file as plain text: delete it afterwards and never put it into the repository. If several boards are plugged in, choose one with `--port`. On Linux your user must be allowed to open the port, usually through the group `dialout`.
 
 ### Good to know
 
