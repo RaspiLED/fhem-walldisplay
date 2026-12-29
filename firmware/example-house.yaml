@@ -1,0 +1,20 @@
+# Copy this file (e.g. to my-house.yaml), change the values and build it:
+#   esphome run my-house.yaml
+# Passwords belong in secrets.yaml, see secrets.example.yaml.
+substitutions:
+  device_name: wall-display          # host name, lower case letters, digits and -
+  friendly_name: Wall Display
+  mqtt_broker: 192.0.2.10            # address of FHEM with its MQTT2_SERVER
+  mqtt_port: "1883"
+  mqtt_client_id: wall_display       # the same as in: define ... MQTT2_DEVICE wall_display
+  mqtt_prefix: wall-display          # start of all topics
+  home_name: FHEM                    # name of the home automation on the status page
+  timezone: Europe/Berlin
+  weather_source: ""                 # credit for the weather data on the home page, e.g. "Datenbasis: Deutscher Wetterdienst"
+  guest_ssid: Example-Guest
+  guest_change_minutes: "0"          # monthly passwords: minutes after midnight on the first when the new one starts
+  remote_test: "true"                # screenshots and self test, still off until switched on from FHEM
+
+packages:
+  common: !include common.yaml
+  board: !include boards/waveshare-esp32-c6-touch-lcd-1.47.yaml

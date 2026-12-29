@@ -1,0 +1,64 @@
+# fhem-walldisplay
+
+[Deutsch](README.de.md)
+
+A small touch display for the wall that shows and controls the rooms of a [FHEM](https://fhem.de/) home. It has two parts:
+
+- **`98_WallDisplay.pm`**, a FHEM module. Rooms and devices are chosen with attributes, nothing has to be programmed.
+- **Firmware** for the display, based on [ESPHome](https://esphome.io/). It knows nothing about the house. Rooms, names and states arrive over MQTT, so a new lamp never needs a new firmware.
+
+![Pages of the display with the example house](docs/images/pages-en.png)
+
+*The invented example house, German or English. The red frame only appears in test mode.*
+
+## What it can do
+
+- Home page with clock, date, weather, outdoor temperature and a QR code for the guest Wi-Fi
+- Floors and rooms with lights (dimmable), switches, shutters and air conditioners
+- Switches that must not go off by accident, for example a 3D printer: off only with a long press
+- A read-only page for doors, gates, motion and power
+- FHEM alone decides what is switched. Only devices with `displayRoom` are allowed, and `neverControl` also blocks gates for good
+- A self test: the display presses all its keys itself and FHEM checks every command, without switching anything
+
+## Supported hardware
+
+| Board | Display | State |
+|---|---|---|
+| [Waveshare ESP32-C6-Touch-LCD-1.47](hardware/waveshare-esp32-c6-touch-lcd-1.47.md) | 172 x 320, touch | in daily use |
+
+Another board needs one more file in [`firmware/boards`](firmware/boards), see the [guide](docs/en/guide.md#another-board).
+
+## Getting started
+
+1. Install the module in FHEM:
+   ```
+   update all https://raw.githubusercontent.com/RaspiLED/fhem-walldisplay/main/controls_fhem-walldisplay.txt
+   ```
+2. Build the firmware with your own Wi-Fi and MQTT data and install it over USB.
+3. Give your devices the attribute `displayRoom`.
+
+Every step is explained in the [guide](docs/en/guide.md). To try it without real devices, use the [example house](examples/fhem-example.cfg).
+
+## Folders
+
+| Folder | Content |
+|---|---|
+| `FHEM/` | the module, documented in English and German (`help WallDisplay`) |
+| `firmware/` | ESPHome configuration: shared part, one file per board, example files for your own data |
+| `hardware/` | boards, pins, notes |
+| `examples/` | invented house for FHEM |
+| `docs/` | guide in English and German, [MQTT protocol](docs/en/protocol.md) |
+| `tools/` | Python helper for screenshots |
+
+## Privacy
+
+Your own data belongs in `firmware/secrets.yaml` and `firmware/<name>-house.yaml`. Git ignores both. A firmware file you built yourself contains your passwords, so please never share it. That is also why there are no ready-made firmware files here.
+
+## License
+
+- FHEM module: GNU GPL version 2 or later ([text](LICENSES/GPL-2.0.txt))
+- Firmware: GNU GPL version 3 or later ([text](LICENSES/GPL-3.0.txt)), because the C++ part of ESPHome uses this license
+- Touch driver `axs5106l` and the start sequence of the display: MIT, from [Jogyjo](https://github.com/Jogyjo/esphome-waveshare-esp32-c6-touch-lcd-1.47) ([text](LICENSES/MIT-Jogyjo.txt)), based on [Monitor-Buddy](https://github.com/IdefixRC/Monitor-Buddy) by IdefixRC ([text](LICENSES/MIT-Monitor-Buddy.txt))
+- Everything else: GNU GPL version 2 or later
+
+Without any warranty. Not an official part of FHEM, ESPHome or Waveshare. Idea, test and operation: RaspiLED, written with the help of Claude (AI).

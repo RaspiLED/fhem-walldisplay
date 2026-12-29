@@ -1,0 +1,1170 @@
+##############################################
+# 98_WallDisplay.pm
+# Home side of a touch wall display that speaks the protocol described in docs/en/protocol.md (version 3).
+# Rooms and floors are attributes of this device, everything else is configured at the shown devices:
+#   displayRoom, displayName, displayOptions, displayMonitor
+# Messages travel through an MQTT2_DEVICE with the readings hello, command, info_*, status and test_report.
+#
+# Copyright (C) 2026 RaspiLED, written with the help of Claude (AI)
+# https://github.com/RaspiLED/fhem-walldisplay
+#
+# This program is free software; you can redistribute it and/or modify it under the terms of the GNU General
+# Public License as published by the Free Software Foundation; either version 2 of the License, or (at your
+# option) any later version. It is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY;
+# without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+# See the GNU General Public License for more details.
+package main;
+
+use strict;
+use warnings;
+use Digest::MD5 qw(md5_hex);
+use JSON::PP ();
+use Encode ();
+
+our (%defs, %attr, %modules, $init_done, $unicodeEncoding, $readingFnAttributes);
+
+my $WallDisplay_Version  = "1.1.0";
+my $WallDisplay_Protocol = 3;
+my $WallDisplay_MaxBytes = 2048;
+my @WallDisplay_DevAttr  = ("displayRoom", "displayName", "displayOptions:textField-long", "displayMonitor:textField-long");
+
+# class: order on the display. dim: brightness is shown and can be set.
+my %WallDisplay_Types = (
+  hue      => { class => 0, dim => 1 },   # HUEDevice
+  zigbee   => { class => 0, dim => 1 },   # MQTT2_DEVICE of zigbee2mqtt, brightness 0..254
+  wled     => { class => 0, dim => 1 },   # MQTT2_DEVICE of WLED, brightness 0..255
+  dimmer   => { class => 0, dim => 1 },   # state on/off, pct 0..100
+  nanoleaf => { class => 0, dim => 1 },   # state on/off, pct 0..100, offline if state is something else
+  tasmota  => { class => 0, dim => 0 },   # MQTT2_DEVICE with LWT, option channel for one relay of several
+  tplink   => { class => 0, dim => 0 },   # TPLinkHS110, polled
+  switch   => { class => 0, dim => 0 },   # anything with state on/off
+  wfrac    => { class => 1, dim => 0 },   # WFRAC air conditioner
+  shutter  => { class => 2, dim => 0 },   # state open/closed/opening/closing/stopped, pct 100 = open
+  somfy    => { class => 2, dim => 0 },   # SOMFY, calculated position
+);
+
+sub WallDisplay_Initialize {
+  my ($hash) = @_;
+  $hash->{DefFn}    = "WallDisplay_Define";
+  $hash->{UndefFn}  = "WallDisplay_Undef";
+  $hash->{SetFn}    = "WallDisplay_Set";
+  $hash->{GetFn}    = "WallDisplay_Get";
+  $hash->{AttrFn}   = "WallDisplay_Attr";
+  $hash->{NotifyFn} = "WallDisplay_Notify";
+  $hash->{AttrList} = "disable:0,1 floors:textField-long rooms:textField-long language:de,en weatherDevice outdoorTemp neverControl "
+                    . $readingFnAttributes;
+  return;
+}
+
+sub WallDisplay_Define {
+  my ($hash, $def) = @_;
+  my ($name, $type, $io, $prefix, @rest) = split(/\s+/, $def);
+  return "Usage: define <name> WallDisplay <MQTT2_DEVICE of the display> [<topic prefix>]" if !defined($io) || @rest;
+  return "$io is not a valid device name" if $io !~ /^[A-Za-z0-9_.]+$/;
+  return "$prefix is not a valid topic prefix" if defined($prefix) && $prefix !~ m{^[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)*$};
+  $hash->{TRANSPORT} = $io;
+  $hash->{VERSION}   = $WallDisplay_Version;
+  if (defined($prefix)) { $hash->{PREFIX} = $prefix; } else { delete $hash->{PREFIX}; }
+  addToAttrList($_, "WallDisplay") foreach @WallDisplay_DevAttr;
+  notifyRegexpChanged($hash, "global|$io", 0);
+  WallDisplay_Later($hash) if $init_done;
+  return;
+}
+
+sub WallDisplay_Undef {
+  my ($hash) = @_;
+  RemoveInternalTimer($hash);
+  return;
+}
+
+sub WallDisplay_Attr {
+  my ($cmd, $name, $a, $v) = @_;
+  my $hash = $defs{$name};
+  if ($cmd eq "set") {
+    if ($a eq "floors" || $a eq "rooms") {
+      my (undef, $err) = WallDisplay_Lines($a, $v);
+      return $err if $err;
+    } elsif ($a eq "neverControl") {
+      return "neverControl: invalid regular expression" if !defined(eval { qr/^(?:$v)$/ });
+    }
+  }
+  WallDisplay_Later($hash) if $init_done && $a =~ /^(?:disable|floors|rooms|language|weatherDevice|outdoorTemp|neverControl)$/;
+  return;
+}
+
+# Builds the plan again in a moment, so several changed attributes cause one new plan.
+sub WallDisplay_Later {
+  my ($hash) = @_;
+  RemoveInternalTimer($hash, "WallDisplay_Rebuild");
+  InternalTimer(gettimeofday() + 1, "WallDisplay_Rebuild", $hash, 0);
+  return;
+}
+
+# ---------------------------------------------------------------- Configuration
+
+# "id name" for floors, "id floor name" for rooms, one per line. Name: text or german|english
+sub WallDisplay_Lines {
+  my ($what, $text) = @_;
+  my (@l, %seen);
+  foreach my $line (split(/\n/, $text // "")) {
+    $line =~ s/^\s+|[\s\\]+$//g;
+    next if $line eq "" || $line =~ /^#/;
+    my ($id, $floor, $label);
+    if ($what eq "floors") { ($id, $label) = split(/\s+/, $line, 2); }
+    else                   { ($id, $floor, $label) = split(/\s+/, $line, 3); }
+    return (undef, "$what: line \"$line\" is incomplete") if !defined($label);
+    return (undef, "$what: \"$id\" is not a valid id (a-z, 0-9, _, at most 12 characters)") if $id !~ /^[a-z0-9_]{1,12}$/;
+    return (undef, "$what: \"$id\" is reserved") if $what eq "rooms" && $id =~ /^(?:monitor|weather)$/;
+    return (undef, "$what: \"$id\" is there twice") if $seen{$id}++;
+    my ($n, $err) = WallDisplay_Label($label);
+    return (undef, "$what: $id: $err") if $err;
+    push @l, { id => $id, floor => $floor, name => $n };
+  }
+  return (undef, "$what: too many lines") if @l > ($what eq "floors" ? 10 : 24);
+  return (\@l, undef);
+}
+
+# Text as characters, independent of the encoding FHEM uses internally
+sub WallDisplay_Chars { my ($s) = @_; return $unicodeEncoding ? $s : Encode::decode("UTF-8", $s); }
+
+# "Decke|Ceiling" => JSON text or object
+sub WallDisplay_Label {
+  my ($text) = @_;
+  my ($de, $en, @rest) = map { my $s = $_; $s =~ s/^\s+|\s+$//g; $s } split(/\|/, $text);
+  return (undef, "more than two languages") if @rest;
+  $de = $en if !defined($de) || $de eq "";
+  $en = $de if !defined($en) || $en eq "";
+  foreach my $s ($de, $en) {
+    return (undef, "label is empty") if !defined($s) || $s eq "";
+    return (undef, "label \"$s\" is longer than 20 characters") if length(WallDisplay_Chars($s)) > 20;
+    return (undef, "label contains control characters") if $s =~ /[\x00-\x1f]/;
+  }
+  my ($d, $e) = map { my $s = $_; $s =~ s/(["\\])/\\$1/g; $s } ($de, $en);
+  return ($d eq $e ? qq("$d") : qq({"de":"$d","en":"$e"}), undef);
+}
+
+# Label of a device: displayName or option name, else alias, else the device name, shortened if necessary
+sub WallDisplay_DeviceLabel {
+  my ($n, $own) = @_;
+  return WallDisplay_Label($own) if defined($own);
+  my $s = WallDisplay_Chars(AttrVal($n, "alias", $n));
+  $s =~ s/[\x00-\x1f|]/ /g;
+  $s = substr($s, 0, 20);
+  $s = Encode::encode("UTF-8", $s) if !$unicodeEncoding;
+  return WallDisplay_Label($s);
+}
+
+sub WallDisplay_Field {
+  my ($n) = @_;
+  my $f = lc($n);
+  $f =~ s/[^a-z0-9]+/_/g;
+  return substr($f, 0, 16);
+}
+
+# Recognises the type of a device, "" if unknown
+sub WallDisplay_Detect {
+  my ($n) = @_;
+  my $t = $defs{$n}{TYPE} // "";
+  return "hue"      if $t eq "HUEDevice";
+  return "wfrac"    if $t eq "WFRAC";
+  return "somfy"    if $t eq "SOMFY";
+  return "tplink"   if $t eq "TPLinkHS110";
+  return "nanoleaf" if $t eq "Aurora";
+  my $m    = lc(AttrVal($n, "model", ""));
+  my $list = AttrVal($n, "setList", "");
+  if ($t eq "MQTT2_DEVICE") {
+    return "wled"    if $m =~ /wled/;
+    return "zigbee"  if $m =~ /^zigbee2mqtt_light/;
+    return "tasmota" if $m =~ /^tasmota/;
+  }
+  return "shutter" if $list =~ /(?:^|\s)open\b/  && $list =~ /(?:^|\s)close\b/;
+  return "dimmer"  if $list =~ /(?:^|\s)pct\b/   && $list =~ /(?:^|\s)on\b/;
+  return "switch"  if $list =~ /(?:^|\s)on\b/    && $list =~ /(?:^|\s)off\b/;
+  return "";
+}
+
+my %WallDisplay_Options = map { $_ => 1 }
+  qw(type field id order members source channel mirror guarded dimmable power powerDelay before min max step modes fans);
+my %WallDisplay_MonitorOptions = map { $_ => 1 } qw(display field order name reading timeReading maxAge closed open);
+my %WallDisplay_MonitorKinds = (
+  contact => { type => "contact", reading => "contact" },   motion => { type => "motion", reading => "occupancy" },
+  power   => { type => "power",   reading => "power" },     gate   => { type => "contact", reading => "" },
+);
+
+# One element of a room from the attributes of a device: (element, undef) or (undef, reason)
+sub WallDisplay_Element {
+  my ($n) = @_;
+  my ($rest, $o) = parseParams(AttrVal($n, "displayOptions", ""));
+  return (undef, "displayOptions: \"$rest->[0]\" is not name=value") if @$rest;
+  foreach (keys %$o) { return (undef, "displayOptions: unknown option $_") if !$WallDisplay_Options{$_}; }
+  my @g = split(/,/, $o->{members} // $o->{source} // $n);
+  return (undef, "displayOptions: members and source exclude each other") if defined($o->{members}) && defined($o->{source});
+  return (undef, "displayOptions: members is empty") if !@g;
+  foreach (@g, defined($o->{power}) ? $o->{power} : ()) { return (undef, "displayOptions: device $_ does not exist") if !defined($defs{$_}); }
+  my $k = $o->{type} // WallDisplay_Detect($g[0]);
+  return (undef, "type not recognised, please set displayOptions type=...") if $k eq "";
+  my $t = $WallDisplay_Types{$k};
+  return (undef, "displayOptions: unknown type $k") if !$t;
+  return (undef, "displayOptions: channel only fits type=tasmota") if defined($o->{channel}) && $k ne "tasmota";
+  return (undef, "displayOptions: channel is invalid") if defined($o->{channel}) && $o->{channel} !~ /^[A-Za-z0-9_]+$/;
+  return (undef, "displayOptions: powerDelay is not a number") if ($o->{powerDelay} // 0) !~ /^\d{1,3}$/;
+  return (undef, "displayOptions: order is not a number") if ($o->{order} // 0) !~ /^\d{1,4}$/;
+  return (undef, "displayOptions: only one device is possible for type=$k") if @g > 1 && $t->{class} > 0;
+  my %e = (dev => $n, id => $o->{id} // $n, field => $o->{field} // WallDisplay_Field($n), kind => $k, class => $t->{class},
+           members => \@g, order => $o->{order} // 50, dim => $t->{dim} && ($o->{dimmable} // 1), opt => $o);
+  return (undef, "field \"$e{field}\" is invalid (a-z, 0-9, _, at most 16 characters)") if $e{field} !~ /^[a-z0-9_]{1,16}$/;
+  return (undef, "id \"$e{id}\" is invalid (at most 40 characters)") if $e{id} !~ /^[A-Za-z0-9_.-]{1,40}$/;
+  my $err;
+  ($e{name}, $err) = WallDisplay_DeviceLabel($n, AttrVal($n, "displayName", undef));
+  return (undef, "displayName: $err") if $err;
+  $e{type} = $k eq "wfrac" ? "climate" : $k eq "somfy" ? "shutter_estimated" : $k eq "shutter" ? "shutter"
+           : $e{dim} ? "light" : $o->{guarded} ? "guarded_switch" : "switch";
+  return (undef, "displayOptions: guarded only fits switches") if $o->{guarded} && $e{type} ne "guarded_switch";
+  if ($e{class} == 1) {
+    my %l = (min => $o->{min} // 18, max => $o->{max} // 30, step => $o->{step} // 0.5,
+             modes => [split(/,/, $o->{modes} // "auto,cool,heat,dry,fan")], fans => [split(/,/, $o->{fans} // "auto,1,2,3,4")]);
+    foreach (qw(min max step)) { return (undef, "displayOptions: $_ is not a number") if $l{$_} !~ /^\d{1,2}(?:\.\d)?$/; }
+    return (undef, "displayOptions: min, max or step do not fit") if $l{min} >= $l{max} || $l{step} <= 0;
+    foreach (@{$l{modes}}) { return (undef, "displayOptions: unknown mode $_") if !/^(?:auto|cool|heat|dry|fan)$/; }
+    foreach (@{$l{fans}})  { return (undef, "displayOptions: fan \"$_\" is invalid") if !/^[a-z0-9_]{1,8}$/; }
+    $e{limits} = \%l;
+  }
+  return (\%e, undef);
+}
+
+sub WallDisplay_MonitorElement {
+  my ($n) = @_;
+  my ($rest, $o) = parseParams(AttrVal($n, "displayMonitor", ""));
+  my $k = @$rest == 1 ? $WallDisplay_MonitorKinds{$rest->[0]} : undef;
+  return (undef, "displayMonitor: starts with contact, motion, power or gate") if !$k;
+  foreach (keys %$o) { return (undef, "displayMonitor: unknown option $_") if !$WallDisplay_MonitorOptions{$_}; }
+  my %e = (dev => $n, kind => $rest->[0], type => $k->{type}, field => $o->{field} // WallDisplay_Field($n), order => $o->{order} // 50,
+           reading => $o->{reading} // $k->{reading}, maxAge => $o->{maxAge} // 0, closed => $o->{closed} // "closed", open => $o->{open} // "open");
+  $e{timeReading} = $o->{timeReading} // $e{reading};
+  return (undef, "displayMonitor: maxAge is not a number") if $e{maxAge} !~ /^\d{1,8}$/;
+  return (undef, "displayMonitor: order is not a number") if $e{order} !~ /^\d{1,4}$/;
+  return (undef, "displayMonitor: field \"$e{field}\" is invalid") if $e{field} !~ /^[a-z0-9_]{1,16}$/;
+  my $err;
+  ($e{name}, $err) = WallDisplay_DeviceLabel($n, $o->{name});
+  return (undef, "displayMonitor: $err") if $err;
+  return (\%e, undef);
+}
+
+# Reads all attributes and returns the complete configuration with the messages of the plan
+sub WallDisplay_Build {
+  my ($hash) = @_;
+  my $name = $hash->{NAME};
+  my (%c, @p);
+  my ($floors, $e1) = WallDisplay_Lines("floors", AttrVal($name, "floors", ""));
+  my ($rooms,  $e2) = WallDisplay_Lines("rooms",  AttrVal($name, "rooms", ""));
+  push @p, grep { $_ } ($e1, $e2);
+  $floors //= []; $rooms //= [];
+  my %floor = map { $_->{id} => 1 } @$floors;
+  push @p, map { "rooms: floor $_->{floor} of $_->{id} is missing in floors" } grep { !$floor{$_->{floor}} } @$rooms;
+  $c{rooms} = [grep { $floor{$_->{floor}} } @$rooms];
+  my %room  = map { $_->{id} => [] } @{$c{rooms}};
+  my $never = AttrVal($name, "neverControl", "");
+  my (%id, @monitor);
+
+  foreach my $n (sort keys %defs) {
+    my $r = AttrVal($n, "displayRoom", "");
+    if ($r =~ /^([^:]+):(.*)$/) { $r = $1 eq $name ? $2 : ""; }     # only for one of several displays
+    if ($r ne "") {
+      my ($e, $err) = $room{$r} ? WallDisplay_Element($n) : (undef, "displayRoom: room $r is missing in rooms");
+      if ($never ne "") {
+        my ($bad) = grep { /^(?:$never)$/ } $n, $e ? ($e->{id}, @{$e->{members}}, grep { defined($_) } $e->{opt}{power}) : ();
+        $err = "$bad must never be controlled (neverControl)" if defined($bad);
+      }
+      $err //= "id $e->{id} is used twice" if $e && $id{$e->{id}};
+      if ($e && !defined($e->{opt}{field})) {                 # shortened names must stay different
+        my ($f, $i) = ($e->{field}, 1);
+        while (grep { $_->{field} eq $e->{field} } @{$room{$r}}) { $e->{field} = substr($f, 0, 13) . "_" . ++$i; }
+      }
+      $err //= "field $e->{field} is there twice in $r" if $e && grep { $_->{field} eq $e->{field} } @{$room{$r}};
+      if ($err) { push @p, "$n: $err"; }
+      else      { $e->{room} = $r; $id{$e->{id}} = $e; push @{$room{$r}}, $e; }
+    }
+    my $m = AttrVal($n, "displayMonitor", "");
+    if ($m ne "" && ($m !~ /\bdisplay=(\S+)/ || $1 eq $name)) {
+      my ($e, $err) = WallDisplay_MonitorElement($n);
+      $err //= "displayMonitor: field $e->{field} is there twice" if $e && grep { $_->{field} eq $e->{field} } @monitor;
+      if ($err) { push @p, "$n: $err"; } else { push @monitor, $e; }
+    }
+  }
+  foreach my $l (values %room) { @$l = sort { $a->{class} <=> $b->{class} || $a->{order} <=> $b->{order} || $a->{dev} cmp $b->{dev} } @$l; }
+  @monitor = sort { $a->{order} <=> $b->{order} || $a->{dev} cmp $b->{dev} } @monitor;
+  my $sum = @monitor;
+  foreach my $r (@{$c{rooms}}) {
+    push @p, "room $r->{id} has more than 16 elements" if @{$room{$r->{id}}} > 16;
+    $sum += @{$room{$r->{id}}};
+  }
+  push @p, "more than 16 elements in displayMonitor" if @monitor > 16;
+  push @p, "more than 128 elements" if $sum > 128;
+  $c{elements} = \%room; $c{monitor} = \@monitor; $c{id} = \%id;
+
+  # Which device concerns which rooms
+  foreach my $r (keys %room) {
+    foreach my $e (@{$room{$r}}) { $c{watch}{$_}{$r} = 1 foreach @{$e->{members}}, grep { defined($_) } $e->{opt}{power}; }
+  }
+  $c{watch}{$_->{dev}}{monitor} = 1 foreach @monitor;
+
+  # Messages of the plan
+  my $lang = AttrVal($name, "language", "de") eq "en" ? "en" : "de";
+  my %el;
+  foreach my $r (keys %room) {
+    $el{$r} = join(",", map {
+      my $e = $_; my $l = $e->{limits};
+      my $more = $l ? sprintf(',"min":%s,"max":%s,"step":%s,"modes":[%s],"fans":[%s]', $l->{min}, $l->{max}, $l->{step},
+                              map { my $x = $_; join(",", map { qq("$_") } @$x) } $l->{modes}, $l->{fans}) : "";
+      sprintf('{"type":"%s","name":%s,"field":"%s","device":"%s"%s}', $e->{type}, $e->{name}, $e->{field}, $e->{id}, $more);
+    } @{$room{$r}});
+  }
+  $el{monitor} = join(",", map { sprintf('{"type":"%s","name":%s,"field":"%s","max_age":%d}', $_->{type}, $_->{name}, $_->{field}, $_->{maxAge}) } @monitor)
+    if @monitor;
+  my $head = sprintf('"lang":"%s",%s"floors":[%s],"rooms":[%s]', $lang, @monitor ? '"monitor":true,' : "",
+    join(",", map { sprintf('{"id":"%s","name":%s}', $_->{id}, $_->{name}) } @$floors),
+    join(",", map { sprintf('{"id":"%s","name":%s,"floor":"%s"}', $_->{id}, $_->{name}, $_->{floor}) } @{$c{rooms}}));
+  $c{rev}  = substr(md5_hex(WallDisplay_Bytes(join("|", $WallDisplay_Protocol, $head, map { "$_=$el{$_}" } sort keys %el))), 0, 8);
+  $c{plan} = [["plan", qq({"v":$WallDisplay_Protocol,"rev":"$c{rev}",$head})],
+              map { ["plan/$_", qq({"v":$WallDisplay_Protocol,"rev":"$c{rev}","elements":[$el{$_}]})] }
+                (map { $_->{id} } @{$c{rooms}}), @monitor ? "monitor" : ()];
+  foreach my $m (@{$c{plan}}) {
+    my $l = length(WallDisplay_Bytes($m->[1]));
+    push @p, "$m->[0] is too long ($l of $WallDisplay_MaxBytes bytes)" if $l > $WallDisplay_MaxBytes;
+  }
+  # With these problems the display would reject the plan, so it is not sent at all
+  $c{unusable} = !@{$c{rooms}} || grep { /too long|more than/ } @p;
+  $c{problems} = \@p;
+  return \%c;
+}
+
+sub WallDisplay_Bytes { my ($s) = @_; return $unicodeEncoding ? Encode::encode("UTF-8", $s) : $s; }
+
+# ---------------------------------------------------------------- States
+
+# State of one light or switch: (on|off|offline|"", percent). "wait" = a command is still running
+sub WallDisplay_Light {
+  my ($e, $n) = @_;
+  my ($k, $o) = ($e->{kind}, $e->{opt});
+  return ("offline", -1) if !defined($defs{$n});
+  my ($s, $p);
+  if (defined($o->{power}) && ReadingsVal($o->{power}, "state", "on") =~ /off$/i) {
+    return ("off", 0);                                        # switching on also switches the socket on
+  } elsif ($k eq "hue") {
+    return ("offline", -1) if !ReadingsNum($n, "reachable", 0);
+    $s = ReadingsNum($n, "onoff", 0) ? "on" : "off";
+    $p = ReadingsNum($n, "pct", 0);
+  } elsif ($k eq "nanoleaf") {
+    $s = ReadingsVal($n, "state", "");
+    return ("offline", -1) if $s !~ /^(?:on|off)$/;
+    $p = ReadingsNum($n, "pct", 0);
+  } else {
+    $s = ReadingsVal($n, $o->{channel} // "state", "");
+    return ("offline", -1) if $k =~ /^(?:wled|tasmota)$/ && lc(ReadingsVal($n, "LWT", "")) ne "online";
+    return ("wait", 0) if $s =~ /^set/i;
+    $s = lc($s);
+    return ("offline", -1) if $k eq "tplink" && ($s !~ /^(?:on|off)$/ || ReadingsAge($n, "time", 9999) > 900);   # polled every few minutes
+    $s = "" if $s !~ /^(?:on|off)$/;
+    my $b = ReadingsVal($n, $k eq "dimmer" ? "pct" : "brightness", 0);
+    return ("wait", 0) if $e->{dim} && $b =~ /^set/i;
+    $b = $b =~ /^(\d+)/ ? $1 : 0;
+    $p = $k eq "dimmer" ? $b : int($b * 100 / ($k eq "wled" ? 255 : 254) + 0.5);
+    $p = 1 if $b > 0 && $p < 1;
+  }
+  $p = int($p + 0.5);
+  $p = 100 if $p > 100;
+  return ($s, $p);
+}
+
+sub WallDisplay_Shutter {
+  my ($e) = @_;
+  my $n = $e->{members}[0];
+  return (-1, "offline") if !defined($defs{$n});
+  if ($e->{kind} eq "somfy") {
+    my $p = ReadingsVal($n, "position", "");
+    $p = $p =~ /^(\d+)/ ? $1 : -1;
+    my $m = $defs{$n}{move} // "";
+    return ($p, defined($defs{$n}{updateState}) ? ($m eq "on" ? "closing" : $m eq "off" ? "opening" : "")
+              : $p >= 100 ? "open" : $p == 0 ? "closed" : $p > 0 ? "stopped" : "");
+  }
+  my $p = ReadingsVal($n, "pct", "");
+  my $s = ReadingsVal($n, "state", "");
+  $s = "" if $s !~ /^(?:open|closed|opening|closing|stopped)$/;
+  $s = "offline" if ReadingsVal($n, "online", "true") eq "false";
+  return ($p =~ /^\d+$/ ? $p : -1, $s);
+}
+
+# Number for JSON or null
+sub WallDisplay_Number { my ($v) = @_; return defined($v) && $v =~ /^-?\d+(?:\.\d+)?\z/ ? 0 + $v : "null"; }
+
+sub WallDisplay_Climate {
+  my ($e) = @_;
+  my ($f, $n) = ($e->{field}, $e->{members}[0]);
+  my $s = ReadingsVal($n, "power", "");
+  $s = "" if $s !~ /^(?:on|off)$/;
+  $s = "offline" if !defined($defs{$n}) || ReadingsVal($n, "presence", "") ne "present";
+  my $m = ReadingsVal($n, "mode", ""); $m = "" if $m !~ /^(?:auto|cool|heat|dry|fan)$/;
+  my $l = ReadingsVal($n, "fan", "");  $l = "" if !grep { $_ eq $l } @{$e->{limits}{fans}};
+  return sprintf('"%s":"%s","%s_mode":"%s","%s_target":%s,"%s_temp":%s,"%s_fan":"%s"', $f, $s, $f, $m,
+    $f, WallDisplay_Number(ReadingsVal($n, "desired-temp", undef)), $f, WallDisplay_Number(ReadingsVal($n, "temperature", undef)), $f, $l);
+}
+
+sub WallDisplay_Time { my ($n, $r) = @_; my $t = ReadingsTimestamp($n, $r, undef); return $t ? int(time_str2num($t)) : 0; }
+
+# Gate with two end switches: (state, time). Empty means unknown: contradiction, no report for 3 hours,
+# or longer than 2 minutes at neither end (stands in between or a report got lost).
+sub WallDisplay_Gate {
+  my ($e) = @_;
+  my $n = $e->{dev};
+  my ($c, $o)   = map { lc(ReadingsVal($n, $_, "")) } $e->{closed}, $e->{open};
+  my ($tc, $to) = map { WallDisplay_Time($n, $_) } $e->{closed}, $e->{open};
+  my $last = $tc > $to ? $tc : $to;
+  return ("", $last) if ReadingsVal($n, "presence", "present") eq "absent";
+  my ($s, $t) = $c eq "on" && $o eq "off" ? ("closed", $tc) : $o eq "on" && $c eq "off" ? ("open", $to)
+              : $c eq "off" && $o eq "off" && time() - $last < 120 ? ("moving", $last) : ("", $last);
+  $s = "" if time() - $t > 3 * 3600;
+  return ($s, $t);
+}
+
+sub WallDisplay_MonitorState {
+  my ($c) = @_;
+  my @f;
+  foreach my $e (@{$c->{monitor}}) {
+    my ($v, $t);
+    if ($e->{kind} eq "gate") {
+      ($v, $t) = WallDisplay_Gate($e);
+      $v = qq("$v");
+    } else {
+      $v = ReadingsVal($e->{dev}, $e->{reading}, "");
+      $t = WallDisplay_Time($e->{dev}, $e->{timeReading});
+      $v = $e->{kind} eq "power"  ? WallDisplay_Number($v)
+         : $e->{kind} eq "motion" ? ($v =~ /^(?:true|on|motion)$/i ? '"on"' : $v =~ /^(?:false|off|nomotion)$/i ? '"off"' : '""')
+         : $v =~ /^(?:open|closed)$/i ? '"' . lc($v) . '"' : '""';
+    }
+    push @f, sprintf('"%s":%s,"%s_ts":%s', $e->{field}, $v, $e->{field}, $t || "null");
+  }
+  return "{" . join(",", @f) . "}";
+}
+
+sub WallDisplay_RoomState {
+  my ($hash, $r) = @_;
+  my $c = $hash->{helper}{c};
+  return WallDisplay_MonitorState($c) if $r eq "monitor";
+  my $last = $hash->{helper}{last} //= {};
+  my @f;
+  foreach my $e (@{$c->{elements}{$r}}) {
+    my $f = $e->{field};
+    if ($e->{class} == 1) { push @f, WallDisplay_Climate($e); next; }
+    if ($e->{class} == 2) { my ($p, $s) = WallDisplay_Shutter($e); push @f, sprintf('"%s":"%s","%s_pct":%d', $f, $s, $f, $p); next; }
+    my ($s, $p) = ("offline", -1);
+    foreach my $n (@{$e->{members}}) {                        # several lights: on as soon as one is on
+      my ($s1, $p1) = WallDisplay_Light($e, $n);
+      if ($s1 eq "wait")  { ($s, $p) = ("wait", 0); last; }
+      if ($s1 eq "on")    { $p = $p1 if $s ne "on" || $p1 > $p; $s = "on"; }
+      elsif ($s ne "on" && $s1 ne "offline") { $s = $s1; $p = $p1 if $p1 > $p; }
+    }
+    if ($s eq "wait") { ($s, $p) = @{$last->{$e->{id}} // ["", -1]}; }    # keep the last confirmed state
+    else              { $last->{$e->{id}} = [$s, $p]; }
+    push @f, sprintf('"%s":"%s"', $f, $s);
+    push @f, sprintf('"%s_pct":%d', $f, $p) if $e->{dim};
+  }
+  return "{" . join(",", @f) . "}";
+}
+
+# Word for the weather from the code (WMO 4680) and the clouds in percent, undef = unknown
+sub WallDisplay_WeatherWord {
+  my ($ww, $clouds, $day) = @_;
+  if (defined($ww) && $ww =~ /^\d+(?:\.0*)?$/) {
+    return "thunderstorm" if $ww >= 95;
+    return "snow"         if ($ww >= 68 && $ww <= 79) || ($ww >= 83 && $ww <= 88);
+    return "rain"         if ($ww >= 50 && $ww <= 67) || ($ww >= 80 && $ww <= 82);
+    return "fog"          if $ww >= 40 && $ww <= 49;
+  }
+  return undef if !defined($clouds) || $clouds !~ /^\d+(?:\.\d+)?$/;
+  return $clouds >= 75 ? "cloudy" : $clouds >= 25 ? "partly_cloudy" : $day ? "sunny" : "clear_night";
+}
+
+# Outdoor temperature from the sensors in outdoorTemp, weather from a DWD_OpenData device (forecast for the nearest hour)
+sub WallDisplay_Weather {
+  my ($hash) = @_;
+  my $name = $hash->{NAME};
+  my ($temp, $word, $forecast);
+  foreach my $x (split(/[\s,]+/, AttrVal($name, "outdoorTemp", ""))) {
+    my ($n, $r) = split(/:/, $x, 2);
+    $r //= "outdoorTemp";
+    next if !defined($defs{$n});
+    my $ok  = $defs{$n}{LAST_OK};                             # some modules only write changed values, but note the last contact
+    my $age = $ok ? time() - time_str2num($ok) : ReadingsAge($n, $r, 999999);
+    next if $age > 1800;
+    my $t = WallDisplay_Number(ReadingsVal($n, $r, undef));
+    next if $t eq "null";
+    $temp = $t if !defined($temp) || ReadingsVal($n, "power", "") eq "off";   # the sensor of a resting air conditioner is better
+  }
+  my $w = AttrVal($name, "weatherDevice", "");
+  if ($w ne "" && defined($defs{$w}) && ReadingsAge($w, "fc_time", 999999) < 18 * 3600) {
+    my @now = localtime(time());
+    my @l = localtime(time() + 1800);
+    my $f = sprintf("fc%d_%d", $l[3] == $now[3] ? 0 : 1, $l[2]);
+    if (ReadingsVal($w, "fc0_date", "") eq sprintf("%04d-%02d-%02d", $now[5] + 1900, $now[4] + 1, $now[3])
+        && ReadingsVal($w, "${f}_time", "") eq sprintf("%02d:00", $l[2])) {
+      $word     = WallDisplay_WeatherWord(ReadingsVal($w, "${f}_ww", undef), ReadingsVal($w, "${f}_Neff", undef), ReadingsNum($w, "${f}_SunUp", 1));
+      $forecast = WallDisplay_Number(ReadingsVal($w, "${f}_TTT", undef));
+    }
+  }
+  $temp //= $forecast // "null";
+  return "{" . (defined($word) ? qq("weather":"$word",) : "") . qq("outdoor_temp":$temp});
+}
+
+# ---------------------------------------------------------------- Sending
+
+sub WallDisplay_Prefix {
+  my ($hash) = @_;
+  return $hash->{PREFIX} if defined($hash->{PREFIX});
+  return AttrVal($hash->{TRANSPORT}, "readingList", "") =~ m{(?:^|\s)(?:[^\s:]+:)?([A-Za-z0-9_./-]+)/command:} ? $1 : undef;
+}
+
+sub WallDisplay_Send {
+  my ($hash, $topic, $text) = @_;
+  my $io = $defs{$hash->{TRANSPORT}};
+  my $p  = WallDisplay_Prefix($hash);
+  if (!$io || !defined($p)) {
+    Log3($hash->{NAME}, 2, "$hash->{NAME}: cannot send, " . ($io ? "no topic prefix" : "$hash->{TRANSPORT} does not exist"));
+    return;
+  }
+  Log3($hash->{NAME}, 5, "$hash->{NAME}: $p/$topic $text");
+  IOWrite($io, "publish", "$p/$topic $text");
+  return;
+}
+
+sub WallDisplay_SendState {
+  my ($hash, $what, $always) = @_;
+  my $j = $what eq "weather" ? WallDisplay_Weather($hash) : WallDisplay_RoomState($hash, $what);
+  return if !$always && $j eq ($hash->{helper}{sent}{$what} // "");
+  if ($j ne ($hash->{helper}{sent}{$what} // "")) { $hash->{helper}{sentBefore}{$what} = $hash->{helper}{sent}{$what}; $hash->{helper}{sentAt}{$what} = time(); }
+  $hash->{helper}{sent}{$what} = $j;
+  WallDisplay_Send($hash, "state/$what", $j);
+  return;
+}
+
+sub WallDisplay_SendAll {
+  my ($hash, $plan) = @_;
+  my $c = $hash->{helper}{c};
+  return if !$c || $c->{unusable};
+  if ($plan || $c->{rev} ne ($hash->{helper}{sentRev} // "")) {
+    WallDisplay_Send($hash, @$_) foreach @{$c->{plan}};
+    $hash->{helper}{sentRev} = $c->{rev};
+  }
+  WallDisplay_SendState($hash, $_, 1) foreach (map { $_->{id} } @{$c->{rooms}}), @{$c->{monitor}} ? "monitor" : (), "weather";
+  WallDisplay_Send($hash, "alive", 1);
+  return;
+}
+
+sub WallDisplay_Rebuild {
+  my ($hash) = @_;
+  my $name = $hash->{NAME};
+  RemoveInternalTimer($hash);
+  my $c = $hash->{helper}{c} = WallDisplay_Build($hash);
+  my $n = 0;
+  $n += @{$_} foreach values %{$c->{elements}};
+  notifyRegexpChanged($hash, join("|", "global", $hash->{TRANSPORT}, sort keys %{$c->{watch} // {}}), 0);
+  my $old = ReadingsVal($name, "problems", "");
+  my $p   = join("; ", @{$c->{problems}}) || "none";
+  readingsBeginUpdate($hash);
+  readingsBulkUpdateIfChanged($hash, "rev", $c->{rev});
+  readingsBulkUpdateIfChanged($hash, "rooms", scalar(@{$c->{rooms}}));
+  readingsBulkUpdateIfChanged($hash, "elements", $n);
+  readingsBulkUpdateIfChanged($hash, "problems", $p);
+  readingsEndUpdate($hash, 1);
+  if ($p ne $old) { Log3($name, 2, "$name: $_") foreach @{$c->{problems}}; }
+  WallDisplay_State($hash);
+  return if IsDisabled($name);
+  WallDisplay_SendAll($hash);
+  InternalTimer(gettimeofday() + 60, "WallDisplay_Minute", $hash, 0);
+  return;
+}
+
+# Every minute: sign of life, and what changes without an event (weather, age of the gate)
+sub WallDisplay_Minute {
+  my ($hash) = @_;
+  RemoveInternalTimer($hash, "WallDisplay_Minute");
+  return if IsDisabled($hash->{NAME});
+  InternalTimer(gettimeofday() + 60, "WallDisplay_Minute", $hash, 0);
+  my $c = $hash->{helper}{c};
+  return if !$c || $c->{unusable};
+  WallDisplay_Send($hash, "alive", 1);
+  WallDisplay_SendState($hash, "weather");
+  WallDisplay_SendState($hash, "monitor") if @{$c->{monitor}};
+  return;
+}
+
+# state and the values reported by the display
+sub WallDisplay_State {
+  my ($hash) = @_;
+  my ($name, $io) = ($hash->{NAME}, $hash->{TRANSPORT});
+  my $debug = ReadingsVal($io, "info_debug", "") =~ /^(?:true|1)$/ ? "on" : "off";
+  my $s = IsDisabled($name) ? "disabled" : ReadingsVal($io, "status", "unknown");
+  $s .= ", configuration error" if $hash->{helper}{c} && $hash->{helper}{c}{unusable};
+  readingsBeginUpdate($hash);
+  readingsBulkUpdateIfChanged($hash, "ip", ReadingsVal($io, "info_ip", "?"));
+  readingsBulkUpdateIfChanged($hash, "firmware", ReadingsVal($io, "info_version", "?"));
+  readingsBulkUpdateIfChanged($hash, "debug", $debug);
+  readingsBulkUpdateIfChanged($hash, "debugMinutesLeft", $debug eq "on" ? ReadingsVal($io, "info_minutes_left", 0) : 0);
+  readingsBulkUpdateIfChanged($hash, "state", $s);
+  readingsEndUpdate($hash, 1);
+  return;
+}
+
+sub WallDisplay_Notify {
+  my ($hash, $dev) = @_;
+  my ($name, $n) = ($hash->{NAME}, $dev->{NAME});
+  my $events = deviceEvents($dev, 1);
+  return if !$events;
+  if ($n eq "global") {
+    foreach my $ev (@$events) {
+      next if !defined($ev);
+      if ($ev =~ /^(?:INITIALIZED|REREADCFG)$/) { delete $hash->{helper}{sentRev}; WallDisplay_Later($hash); }
+      elsif (!$init_done) { next; }
+      elsif ($ev =~ /^(?:ATTR|DELETEATTR) \S+ (?:display(?:Room|Name|Options|Monitor)|alias|model|setList|readingList)\b/) { WallDisplay_Later($hash); }
+      elsif ($ev =~ /^(?:DEFINED|MODIFIED|DELETED|RENAMED) (\S+)(?: (\S+))?/) {
+        my $w = $hash->{helper}{c}{watch} // {};
+        WallDisplay_Later($hash) if grep { defined($_) && ($w->{$_} || $_ eq $hash->{TRANSPORT} || AttrVal($_, "displayRoom", "") ne "" || AttrVal($_, "displayMonitor", "") ne "") } $1, $2;
+      }
+    }
+    return;
+  }
+  my $c = $hash->{helper}{c};
+  return if !$init_done || !$c;
+  if ($n eq $hash->{TRANSPORT}) {
+    my $info;
+    foreach my $ev (@$events) {
+      next if !defined($ev);
+      if ($ev =~ /^(?:info_|status: )/) { $info = 1; delete $hash->{helper}{debugOff} if $ev =~ /^info_debug: (?:false|0)$/; }
+      elsif (IsDisabled($name)) { next; }
+      elsif ($ev =~ /^hello: (\S+)/) { WallDisplay_SendAll($hash, $1 ne "state"); }
+      elsif ($ev =~ /^test_report: (.*)\z/s) { WallDisplay_TestReport($hash, $1); }
+      elsif ($ev =~ /^command: (.*)\z/s) { WallDisplay_Command($hash, $1); }
+    }
+    WallDisplay_State($hash) if $info;
+  }
+  return if IsDisabled($name) || $c->{unusable};
+  WallDisplay_SendState($hash, $_) foreach sort keys %{$c->{watch}{$n} // {}};
+  return;
+}
+
+# ---------------------------------------------------------------- Commands
+
+sub WallDisplay_Command {
+  my ($hash, $text) = @_;
+  my $name = $hash->{NAME};
+  my ($cmds, $err) = WallDisplay_Parse($hash, $text);
+  readingsBeginUpdate($hash);
+  readingsBulkUpdate($hash, "lastCommand", substr($text, 0, 200));
+  readingsBulkUpdate($hash, "lastResult", $cmds ? "ok" : "rejected: $err");
+  readingsEndUpdate($hash, 1);
+  if (!$cmds) { Log3($name, 2, "$name: command rejected: $err"); return; }
+  foreach my $x (@$cmds) {
+    Log3($name, 4, "$name: $x");
+    my $r = AnalyzeCommandChain(undef, $x);
+    Log3($name, 2, "$name: $x: $r") if $r;
+  }
+  return;
+}
+
+# (list of FHEM commands) or (undef, reason). Everything is checked before anything is switched.
+sub WallDisplay_Parse {
+  my ($hash, $text) = @_;
+  my $c = $hash->{helper}{c};
+  return (undef, "not ready") if !$c;
+  return (undef, "too long") if length($text) > $WallDisplay_MaxBytes;
+  my $l = eval { local $SIG{__DIE__}; JSON::PP->new->max_depth(4)->decode($text) };
+  return (undef, "no valid JSON list") if ref($l) ne "ARRAY";
+  return (undef, "1 to 20 entries") if !@$l || @$l > 20;
+  my (@b, %seen);
+  foreach my $x (@$l) {
+    return (undef, "entry is malformed") if ref($x) ne "HASH" || !defined($x->{device}) || ref($x->{device});
+    return (undef, "value not allowed") if grep { !defined($_) || ref($_) } values %$x;
+    my %w  = %$x;
+    my $id = delete $w{device};
+    return (undef, "device twice") if $seen{$id}++;
+    return (undef, "command missing") if !%w;
+    my $e = $c->{id}{$id};
+    return (undef, "device not allowed") if !$e;
+    my $k = $e->{class} == 1 ? WallDisplay_ClimateCommands($e, \%w) : WallDisplay_Commands($e, \%w);
+    return (undef, "command not allowed") if !$k;
+    push @b, @$k;
+  }
+  return (\@b, undef);
+}
+
+# set, mode, target and fan, alone or together
+sub WallDisplay_ClimateCommands {
+  my ($e, $w) = @_;
+  my $g = $e->{limits};
+  my %list = (set => ["on", "off"], mode => $g->{modes}, fan => $g->{fans});
+  foreach my $k (keys %$w) {
+    my $v = $w->{$k};
+    if ($k eq "target") {
+      return undef if $v !~ /^[0-9]{1,2}(?:\.[0-9]{1,2})?\z/ || $v < $g->{min} || $v > $g->{max};
+      my $steps = ($v - $g->{min}) / $g->{step};
+      return undef if abs($steps - int($steps + 0.5)) > 0.001;
+    } else {
+      return undef if !$list{$k} || !grep { $v eq $_ } @{$list{$k}};
+    }
+  }
+  my %name = (mode => "mode ", target => "desired-temp ", fan => "fan ", set => "");
+  return [map { "set $e->{members}[0] $name{$_}$w->{$_}" } grep { defined($w->{$_}) } qw(mode target fan set)];
+}
+
+# Exactly one of set or pct
+sub WallDisplay_Commands {
+  my ($e, $w) = @_;
+  return undef if keys(%$w) != 1;
+  my ($set, $pct) = ($w->{set}, $w->{pct});
+  my ($k, $o) = ($e->{kind}, $e->{opt});
+  my $g = join(",", @{$e->{members}});
+  my @before = map { s/^\s+|\s+$//gr } split(/\|/, $o->{before} // "");
+  if ($e->{class} == 2) {
+    return undef if !defined($set) || $set !~ /^(?:open|close|stop)\z/;
+    return [@before, "set $g $set"] if $k ne "somfy";
+    # A stop while standing would drive a Somfy shutter to its stored position
+    return defined($defs{$g}{updateState}) ? [@before, "set $g stop"] : [] if $set eq "stop";
+    return [@before, "set $g " . ($set eq "open" ? "off" : "on")];
+  }
+  my $cmd;
+  if (defined($set)) {
+    return undef if $set !~ /^(?:on|off)\z/;
+    $cmd = "set $g " . (defined($o->{channel}) ? "$o->{channel} " : "") . $set;
+  } else {
+    return undef if !$e->{dim} || !defined($pct) || $pct !~ /^(?:[1-9][0-9]?|100)\z/a;
+    $cmd = $k eq "zigbee" ? "set $g brightness " . int($pct * 254 / 100 + 0.5)
+         : $k eq "wled"   ? "set $g brightness " . int($pct * 255 / 100 + 0.5) : "set $g pct $pct";
+  }
+  push @before, "set $e->{dev} $set" if $o->{mirror} && defined($set);
+  if (defined($o->{power})) {                                 # the light hangs on a switched socket
+    my $timer = "$e->{dev}_an";
+    push @before, "cancel $timer quiet";
+    if (ReadingsVal($o->{power}, "state", "on") =~ /off$/i) {
+      return \@before if ($set // "") eq "off";
+      return [@before, "set $o->{power} on", "sleep " . ($o->{powerDelay} // 20) . " $timer quiet; $cmd"];
+    }
+  }
+  return [@before, $cmd];
+}
+
+# ---------------------------------------------------------------- Self test
+#
+# The display presses its own keys with a simulated finger and reports for every element: its state, the text on
+# the screen and the commands of every key. Here each report is compared with the state in FHEM and with the
+# command the key should give, and each command goes through the same check as a real one, without running it.
+# With a device name two real presses are made: over and back again.
+
+my $WallDisplay_TestSeconds = 180;
+
+sub WallDisplay_TestStart {
+  my ($hash, %t) = @_;
+  my $name = $hash->{NAME};
+  my $c = $hash->{helper}{c};
+  return "$name is disabled" if IsDisabled($name);
+  return "a self test is already running" if $hash->{helper}{test};
+  return "the display is not connected" if lc(ReadingsVal($hash->{TRANSPORT}, "status", "")) ne "online";
+  return "$name is not ready, see get $name check" if !$c || $c->{unusable};
+  return "readingList of $hash->{TRANSPORT} lacks the line: " . (WallDisplay_Prefix($hash) // "<prefix>") . "/test_report:.* test_report"
+    if AttrVal($hash->{TRANSPORT}, "readingList", "") !~ m{/test_report:};
+  if (defined($t{device})) {
+    my $e = $c->{id}{$t{device}};
+    return "$t{device} is not on the display" if !$e;
+    return "$t{device} is guarded and is not switched by a test" if $e->{opt}{guarded};
+    return "only lights and switches can be tested by switching" if $t{kind} eq "switch" && $e->{class} != 0;
+    my $s = WallDisplay_TestState($hash, $e);
+    return "$t{device} is offline or its state is unknown" if $t{kind} eq "switch" && $s->{set} !~ /^(?:on|off)$/;
+    $t{room} = $e->{room}; $t{before} = $s->{set};
+  }
+  $hash->{helper}{test} = { %t, errors => [], seen => {}, keys => 0, commands => 0, rev => $c->{rev}, step => 1, start => int(time()) };
+  # debugOff: switched off a moment ago, the display has not confirmed it yet
+  my $off = $hash->{helper}{debugOff} || ReadingsVal($hash->{TRANSPORT}, "info_debug", "") !~ /^(?:true|1)$/;
+  if ($off || ReadingsNum($hash->{TRANSPORT}, "info_minutes_left", 0) < 5) {
+    $hash->{helper}{test}{debug} = 1 if $off;
+    WallDisplay_Send($hash, "debug", '{"on":true,"minutes":5}');
+  }
+  readingsSingleUpdate($hash, "selfTest", "running", 1);
+  WallDisplay_TestSend($hash);
+  InternalTimer(gettimeofday() + $WallDisplay_TestSeconds, "WallDisplay_TestTimeout", $hash, 0);
+  return;
+}
+
+sub WallDisplay_TestSend {
+  my ($hash) = @_;
+  my $t = $hash->{helper}{test};
+  $t->{id} = substr(md5_hex(rand() . time()), 0, 8);
+  WallDisplay_Send($hash, "test", defined($t->{device}) ? sprintf('{"id":"%s","press":"%s","key":"%s"}', $t->{id}, $t->{device}, $t->{key}) : qq({"id":"$t->{id}"}));
+  return;
+}
+
+sub WallDisplay_TestTimeout {
+  my ($hash) = @_;
+  my $t = $hash->{helper}{test};
+  return if !$t;
+  push @{$t->{errors}}, $t->{answered} ? "the display did not finish in time" : "the display did not answer (firmware 0.4.0 or newer is needed)";
+  WallDisplay_TestEnd($hash);
+  return;
+}
+
+# One state of the last messages to the display as a hash: set, pct, mode, fan, target, temp or value
+sub WallDisplay_TestPick {
+  my ($j, $e) = @_;
+  my $x = eval { local $SIG{__DIE__}; JSON::PP->new->decode($j) } // {};
+  my $f = $e->{field};
+  my %s;
+  if (($e->{kind} // "") eq "power") { $s{value} = $x->{$f} if defined($x->{$f}); return \%s; }
+  $s{set} = $x->{$f} // "";
+  $s{set} = "" if ($e->{class} // 0) == 2 && $s{set} =~ /^(?:open|closed|stopped)$/;
+  foreach (qw(pct mode fan target temp)) { $s{$_} = $x->{"${f}_$_"} if defined($x->{"${f}_$_"}) && $x->{"${f}_$_"} ne ""; }
+  return \%s;
+}
+sub WallDisplay_TestState { my ($hash, $e) = @_; return WallDisplay_TestPick(WallDisplay_RoomState($hash, $e->{room}), $e); }
+
+sub WallDisplay_TestSame {
+  my ($x, $y) = @_;
+  foreach my $k (keys %{{ %$x, %$y }}) {
+    my ($p, $q) = ($x->{$k}, $y->{$k});
+    return 0 if !defined($p) || !defined($q);
+    next if $p eq $q;
+    return 0 if $p !~ /^-?\d+(?:\.\d+)?$/ || $q !~ /^-?\d+(?:\.\d+)?$/ || abs($p - $q) > 0.051;
+  }
+  return 1;
+}
+sub WallDisplay_TestText { my ($x) = @_; return $x ? join(", ", map { "$_=$x->{$_}" } sort keys %$x) : "nothing"; }
+
+# The command a key must give in this state, undef = none
+sub WallDisplay_TestExpect {
+  my ($e, $s, $key) = @_;
+  if ($e->{class} == 2) { my %k = (up => "open", stop => "stop", down => "close"); return { set => $k{$key} // "?" }; }
+  my ($on, $p) = ($s->{set}, $s->{pct} // -1);
+  return undef if $on !~ /^(?:on|off)$/;
+  my $other = { set => $on eq "on" ? "off" : "on" };
+  if ($e->{class} == 1) {
+    my $l = $e->{limits};
+    return $other if $key eq "power";
+    if ($key eq "minus" || $key eq "plus") {
+      return undef if !defined($s->{target});
+      my $v = $s->{target} + ($key eq "plus" ? $l->{step} : -$l->{step});
+      return { target => $v < $l->{min} ? $l->{min} : $v > $l->{max} ? $l->{max} : $v };
+    }
+    my @l = @{$key eq "mode" ? $l->{modes} : $l->{fans}};
+    my ($i) = grep { $l[$_] eq ($s->{$key} // "") } 0 .. $#l;
+    return { $key => $l[defined($i) ? ($i + 1) % @l : 0] };
+  }
+  return $on eq "on" ? $other : undef if $key eq "hold" && $e->{opt}{guarded};
+  return undef if $key eq "hold" || ($key eq "toggle" && $e->{opt}{guarded} && $on eq "on");
+  return $other if $key eq "toggle";
+  if ($key eq "up") { return $on eq "off" ? { set => "on" } : { pct => $p < 0 ? 100 : $p >= 80 ? 100 : (int($p / 20) + 1) * 20 }; }
+  return undef if $on eq "off" || ($p >= 0 && $p <= 5);
+  return { pct => $p < 0 ? 50 : $p <= 20 ? 5 : int(($p - 1) / 20) * 20 };
+}
+
+sub WallDisplay_TestReport {
+  my ($hash, $text) = @_;
+  my $t = $hash->{helper}{test};
+  my $x = eval { local $SIG{__DIE__}; JSON::PP->new->decode($text) };
+  return if !$t || ref($x) ne "HASH" || ($x->{id} // "") ne ($t->{id} // "-");
+  $t->{answered} = 1;
+  my $c = $hash->{helper}{c};
+  if ($x->{done}) {
+    push @{$t->{errors}}, "display: $x->{error}" if defined($x->{error});
+    if (defined($t->{device})) { WallDisplay_TestEnd($hash) if @{$t->{errors}} || !$t->{pressed}; return; }
+    foreach my $r ((map { $_->{id} } @{$c->{rooms}}), "monitor") {
+      foreach my $e ($r eq "monitor" ? @{$c->{monitor}} : @{$c->{elements}{$r}}) {
+        push @{$t->{errors}}, "$e->{dev}: not reported by the display" if !defined($x->{error}) && !$t->{seen}{"$r/$e->{field}"};
+      }
+    }
+    WallDisplay_TestEnd($hash);
+    return;
+  }
+  my $r = $x->{room} // "";
+  my ($e) = defined($x->{pressed}) ? $c->{id}{$x->{pressed}} : grep { $_->{field} eq ($x->{field} // "") } $r eq "monitor" ? @{$c->{monitor}} : @{$c->{elements}{$r} // []};
+  if (!$e) { push @{$t->{errors}}, "$r/" . ($x->{field} // "?") . ": unknown element"; return; }
+  $r = $e->{room} // "monitor";
+  $t->{seen}{"$r/$e->{field}"} = 1;
+  my $bad = sub { push @{$t->{errors}}, "$e->{dev}: $_[0]"; };
+  $bad->($x->{error}) if defined($x->{error});
+  my $s = ref($x->{state}) eq "HASH" ? $x->{state} : {};
+  # A state may have changed a moment ago, so the message before the last one also counts
+  my @sent = map { WallDisplay_TestPick($_, $e) } grep { defined($_) } $hash->{helper}{sent}{$r}, time() - ($hash->{helper}{sentAt}{$r} // 0) < 5 ? $hash->{helper}{sentBefore}{$r} : ();
+  $bad->("display shows " . WallDisplay_TestText($s) . ", FHEM sent " . WallDisplay_TestText($sent[0])) if !grep { WallDisplay_TestSame($s, $_) } @sent;
+  return if $r eq "monitor";
+  $bad->("wrong device name " . ($x->{device} // "?")) if !defined($x->{pressed}) && ($x->{device} // "") ne $e->{id};
+  my $p = $s->{pct} // -1;
+  $bad->("text \"" . ($x->{shown} // "") . "\" does not show $p %") if $p > 0 && ($x->{shown} // "") !~ /(?<!\d)$p\s*%/ && ($s->{set} // "") =~ ($e->{class} == 2 ? qr/^$/ : qr/^on$/);
+  my @want = $e->{class} == 2 ? qw(up stop down) : $e->{class} == 1 ? qw(power minus plus mode fan) : $e->{dim} ? qw(up toggle down) : qw(toggle hold);
+  @want = ($t->{key}) if defined($x->{pressed});
+  my @k = ref($x->{keys}) eq "ARRAY" ? @{$x->{keys}} : ();
+  $bad->("keys " . join(",", map { $_->{key} // "?" } @k) . " instead of " . join(",", @want)) if join(",", map { $_->{key} // "?" } @k) ne join(",", @want);
+  foreach my $k (@k) {
+    $t->{keys}++;
+    my @got  = @{$k->{commands} // []};
+    my $want = WallDisplay_TestExpect($e, $s, $k->{key} // "");
+    my %g    = %{$got[0] // {}};
+    my $dev  = delete $g{device} // "";
+    if (@got > 1 || !!@got != !!$want || ($want && ($dev ne $e->{id} || !WallDisplay_TestSame(\%g, $want)))) {
+      $bad->("key $k->{key} gives " . (@got ? "$dev " . WallDisplay_TestText(\%g) : "nothing") . " instead of " . WallDisplay_TestText($want));
+      next;
+    }
+    next if !@got;
+    $t->{commands}++;
+    my (undef, $err) = WallDisplay_Parse($hash, JSON::PP->new->canonical->encode(\@got));
+    $bad->("key $k->{key}: command would be rejected: $err") if $err;
+  }
+  return if !defined($x->{pressed});
+  $t->{pressed} = 1;
+  if ($t->{kind} eq "press" || @{$t->{errors}}) { WallDisplay_TestEnd($hash); return; }
+  $t->{want} = $t->{step} == 1 ? ($t->{before} eq "on" ? "off" : "on") : $t->{before};
+  $t->{until} = time() + 40;
+  InternalTimer(gettimeofday() + 1, "WallDisplay_TestWait", $hash, 0);
+  return;
+}
+
+# After a real press: waits until the device reports the new state, then presses once more
+sub WallDisplay_TestWait {
+  my ($hash) = @_;
+  my $t = $hash->{helper}{test};
+  return if !$t;
+  my $e = $hash->{helper}{c}{id}{$t->{device}};
+  my $s = $e ? WallDisplay_TestState($hash, $e)->{set} : "missing";
+  if ($s ne $t->{want}) {
+    if (time() < $t->{until}) { InternalTimer(gettimeofday() + 1, "WallDisplay_TestWait", $hash, 0); return; }
+    push @{$t->{errors}}, "$t->{device}: is \"$s\" instead of \"$t->{want}\" after press $t->{step}, it was \"$t->{before}\" before the test";
+    WallDisplay_TestEnd($hash);
+    return;
+  }
+  if ($t->{step} == 2) { WallDisplay_TestEnd($hash); return; }
+  $t->{step} = 2; $t->{pressed} = 0;
+  InternalTimer(gettimeofday() + 2, "WallDisplay_TestAgain", $hash, 0);   # the display gets the new state first
+  return;
+}
+sub WallDisplay_TestAgain { my ($hash) = @_; WallDisplay_TestSend($hash) if $hash->{helper}{test}; return; }
+
+sub WallDisplay_TestEnd {
+  my ($hash) = @_;
+  my $name = $hash->{NAME};
+  my $t = delete $hash->{helper}{test};
+  return if !$t;
+  RemoveInternalTimer($hash, "WallDisplay_Test$_") foreach qw(Timeout Wait Again);
+  if ($t->{debug}) { WallDisplay_Send($hash, "debug", '{"on":false}'); $hash->{helper}{debugOff} = 1; }
+  my @e = @{$t->{errors}};
+  my $what = defined($t->{device}) ? ($t->{kind} eq "press" ? "$t->{device} $t->{key} pressed" : "$t->{device} " . (@e ? "real switching" : "switched over and back"))
+           : scalar(keys %{$t->{seen}}) . " elements, $t->{keys} keys, $t->{commands} commands, nothing switched";
+  my $sec = int(time() - $t->{start});
+  $hash->{helper}{testText} = join("\n", FmtDateTime($t->{start}) . ", $sec s: " . (@e ? scalar(@e) . " errors" : "ok") . " ($what)", @e);
+  readingsBeginUpdate($hash);
+  readingsBulkUpdate($hash, "selfTestErrors", @e ? substr(join("; ", @e), 0, 1000) : "none");
+  readingsBulkUpdate($hash, "selfTestInfo", "$what, $sec s");
+  readingsBulkUpdate($hash, "selfTest", @e ? "failed" : "ok");
+  readingsEndUpdate($hash, 1);
+  Log3($name, @e ? 2 : 3, "$name: self test " . (@e ? "failed: $_" : "ok, $what")) foreach @e ? @e : "";
+  return;
+}
+
+# ---------------------------------------------------------------- set and get
+
+sub WallDisplay_Set {
+  my ($hash, $name, $cmd, @a) = @_;
+  $cmd //= "?";
+  if ($cmd eq "debug") {
+    my ($what, $min) = @a;
+    return "Usage: set $name debug on [minutes 1-60] | off" if ($what // "") !~ /^(?:on|off)$/ || ($min // 15) !~ /^\d+$/ || ($min // 15) < 1 || ($min // 15) > 60;
+    return "$name is disabled" if IsDisabled($name);
+    WallDisplay_Send($hash, "debug", $what eq "on" ? sprintf('{"on":true,"minutes":%d}', $min // 15) : '{"on":false}');
+    return;
+  }
+  if ($cmd eq "update") {
+    return "$name is disabled" if IsDisabled($name);
+    delete $hash->{helper}{sentRev};
+    WallDisplay_Rebuild($hash);
+    return;
+  }
+  if ($cmd eq "selftest") {
+    return "Usage: set $name selftest [<device>]" if @a > 1;
+    return WallDisplay_TestStart($hash, @a ? (kind => "switch", device => $a[0], key => "toggle") : (kind => "all"));
+  }
+  if ($cmd eq "press") {
+    return "Usage: set $name press <device> <up|down|toggle|stop|power|minus|plus|mode|fan>" if @a != 2 || $a[1] !~ /^(?:up|down|toggle|stop|power|minus|plus|mode|fan)$/;
+    return WallDisplay_TestStart($hash, kind => "press", device => $a[0], key => $a[1]);
+  }
+  return "Unknown argument $cmd, choose one of debug:on,off press selftest update:noArg";
+}
+
+sub WallDisplay_Get {
+  my ($hash, $name, $cmd, @a) = @_;
+  $cmd //= "?";
+  if ($cmd =~ /^(?:check|plan|states)$/) {
+    my $c = $hash->{helper}{c} = WallDisplay_Build($hash);
+    return join("\n", @{$c->{problems}} ? @{$c->{problems}} : "No problems found.", "",
+      map { my $r = $_; ("$r->{id}:", map { "  $_->{dev}: $_->{type}, recognised as $_->{kind}" } @{$c->{elements}{$r->{id}}}) } @{$c->{rooms}}) if $cmd eq "check";
+    return join("\n", map { "$_->[0] $_->[1]" } @{$c->{plan}}) if $cmd eq "plan";
+    return join("\n", (map { "state/$_ " . WallDisplay_RoomState($hash, $_) } (map { $_->{id} } @{$c->{rooms}}), @{$c->{monitor}} ? "monitor" : ()),
+      "state/weather " . WallDisplay_Weather($hash));
+  }
+  if ($cmd eq "selftest") { return $hash->{helper}{test} ? "running" : $hash->{helper}{testText} // "no self test since the start of FHEM"; }
+  if ($cmd eq "test") {
+    my ($l, $err) = WallDisplay_Parse($hash, join(" ", @a));
+    return $l ? join("\n", @$l) || "nothing" : "rejected: $err";
+  }
+  return "Unknown argument $cmd, choose one of check:noArg plan:noArg selftest:noArg states:noArg test";
+}
+
+1;
+
+=pod
+=item device
+=item summary    room pages, states and commands for an MQTT touch wall display
+=item summary_DE Raumseiten, Zust&auml;nde und Befehle f&uuml;r ein MQTT-Wanddisplay mit Touch
+=begin html
+
+<a id="WallDisplay"></a>
+<h3>WallDisplay</h3>
+<ul>
+  Shows FHEM devices on a touch wall display and executes its commands. The display receives rooms, elements and states over MQTT and knows
+  nothing about the house itself. Only devices with the attribute <code>displayRoom</code> can be switched.<br><br>
+  <a id="WallDisplay-define"></a>
+  <b>Define</b>
+  <ul><code>define &lt;name&gt; WallDisplay &lt;MQTT2_DEVICE&gt; [&lt;topic prefix&gt;]</code><br>
+  The MQTT2_DEVICE belongs to the display and has the readings hello, command, status, test_report and info_*. Example:
+  <pre>
+define Display_MQTT MQTT2_DEVICE wall_display
+attr Display_MQTT readingList wall-display/command:.* command\
+  wall-display/hello:.* hello\
+  wall-display/status:.* status\
+  wall-display/test_report:.* test_report\
+  wall-display/info:.* { json2nameValue($EVENT, "info_", $JSONMAP) }
+define Panel WallDisplay Display_MQTT</pre>
+  Without a topic prefix it is taken from the readingList.</ul><br>
+  <a id="WallDisplay-set"></a>
+  <b>Set</b>
+  <ul>
+    <li><a id="WallDisplay-set-debug"></a>debug on [minutes] | off<br>Remote access of the display for tests, 15 minutes if nothing else is given, at most 60.</li>
+    <li><a id="WallDisplay-set-selftest"></a>selftest [&lt;device&gt;]<br>Without a device the display presses all its keys itself and reports states, texts and
+        commands. Everything is compared with FHEM, nothing is switched. This takes about a minute, meanwhile the display shows a red frame.
+        With a device this light or switch is <b>really switched</b> over and back by pressing its key on the display. Guarded devices are refused.
+        Debug is switched on for this if necessary and off again afterwards. Result: readings selfTest (running, ok, failed), selfTestInfo, selfTestErrors and
+        <code>get selftest</code>. Needs firmware 0.4.0 and the reading test_report.</li>
+    <li><a id="WallDisplay-set-press"></a>press &lt;device&gt; &lt;key&gt;<br>Presses one key on the display, the device is <b>really switched</b>.
+        Keys: up, toggle, down (lights), toggle (switches), up, stop, down (shutters), power, minus, plus, mode, fan (climate).</li>
+    <li><a id="WallDisplay-set-update"></a>update<br>Reads the attributes again and sends plan and states. Necessary after a <code>reload</code> of the module.</li>
+  </ul><br>
+  <a id="WallDisplay-get"></a>
+  <b>Get</b>
+  <ul>
+    <li><a id="WallDisplay-get-check"></a>check<br>Problems in the configuration and the recognised types.</li>
+    <li><a id="WallDisplay-get-plan"></a>plan, states<br>The messages for the display. Nothing is sent.</li>
+    <li><a id="WallDisplay-get-selftest"></a>selftest<br>Result of the last self test with all errors.</li>
+    <li><a id="WallDisplay-get-test"></a>test &lt;command as JSON&gt;<br>Shows what a command from the display would do. Nothing is switched.</li>
+  </ul><br>
+  <a id="WallDisplay-attr"></a>
+  <b>Attributes</b>
+  <ul>
+    <li><a id="WallDisplay-attr-floors"></a>floors<br>One line per floor: <code>id name</code>, e.g. <code>ground Erdgeschoss|Ground floor</code></li>
+    <li><a id="WallDisplay-attr-rooms"></a>rooms<br>One line per room: <code>id floor name</code>, e.g. <code>kitchen ground K&uuml;che|Kitchen</code>. The order is the order on the display.</li>
+    <li><a id="WallDisplay-attr-language"></a>language de|en<br>Language of the display.</li>
+    <li><a id="WallDisplay-attr-weatherDevice"></a>weatherDevice<br>A DWD_OpenData device with hourly forecast (ww, Neff, SunUp, TTT).</li>
+    <li><a id="WallDisplay-attr-outdoorTemp"></a>outdoorTemp<br>List of <code>device:reading</code>, only values of the last 30 minutes count. If a device has the reading power with the value off, it is preferred.</li>
+    <li><a id="WallDisplay-attr-neverControl"></a>neverControl<br>Regular expression with devices that must never be controlled, e.g. gates. Such a device is refused even with displayRoom.</li>
+    <li><a id="WallDisplay-attr-disable"></a>disable<br>Sends nothing and executes nothing.</li>
+  </ul><br>
+  <b>Attributes of the shown devices</b>
+  <ul>
+    <li>displayRoom: id of the room. With several displays <code>display:room</code> limits it to one of them (displayMonitor: option display=name).</li>
+    <li>displayName: label, <code>german|english</code> or one text, at most 20 characters. Default: alias.</li>
+    <li>displayOptions: name=value, separated by spaces. Usually not necessary.
+      <ul>
+        <li>type: hue, zigbee, wled, dimmer, nanoleaf, tasmota, tplink, switch, wfrac, shutter, somfy. Default: recognised.</li>
+        <li>order: number for the position in the room. field: name in the state. id: name in the command.</li>
+        <li>members=a,b: this element shows and switches several devices. source=a: state and commands belong to another device.
+            mirror=1: the device itself is switched along, e.g. a dummy.</li>
+        <li>channel=POWER2: one relay of a Tasmota device. guarded=1: switching off needs a long press. dimmable=0: no brightness.</li>
+        <li>power=socket powerDelay=20: the light hangs on a switched socket.</li>
+        <li>before="cancel x quiet|set y off": FHEM commands before every command.</li>
+        <li>min, max, step, modes, fans: limits of an air conditioner.</li>
+      </ul></li>
+    <li>displayMonitor: shows the device on the read-only page: <code>contact</code>, <code>motion</code>, <code>power</code> or <code>gate</code>, then options
+      name="Haust&uuml;r|Front door", reading, timeReading, maxAge (seconds until grey), order, field, for gates closed and open (readings of the end switches).</li>
+  </ul>
+</ul>
+
+=end html
+=begin html_DE
+
+<a id="WallDisplay"></a>
+<h3>WallDisplay</h3>
+<ul>
+  Zeigt FHEM-Ger&auml;te auf einem Wanddisplay mit Touch und f&uuml;hrt dessen Befehle aus. Das Display bekommt R&auml;ume, Elemente und Zust&auml;nde &uuml;ber MQTT
+  und wei&szlig; selbst nichts &uuml;ber das Haus. Schalten lassen sich nur Ger&auml;te mit dem Attribut <code>displayRoom</code>.<br><br>
+  <a id="WallDisplay-define"></a>
+  <b>Define</b>
+  <ul><code>define &lt;Name&gt; WallDisplay &lt;MQTT2_DEVICE&gt; [&lt;Topic-Pr&auml;fix&gt;]</code><br>
+  Das MQTT2_DEVICE geh&ouml;rt zum Display und hat die Readings hello, command, status, test_report und info_*. Beispiel:
+  <pre>
+define Display_MQTT MQTT2_DEVICE wall_display
+attr Display_MQTT readingList wall-display/command:.* command\
+  wall-display/hello:.* hello\
+  wall-display/status:.* status\
+  wall-display/test_report:.* test_report\
+  wall-display/info:.* { json2nameValue($EVENT, "info_", $JSONMAP) }
+define Panel WallDisplay Display_MQTT</pre>
+  Ohne Topic-Pr&auml;fix wird es aus der readingList genommen.</ul><br>
+  <b>Neues Ger&auml;t aufnehmen</b>
+  <ul><code>attr MyCoffee displayRoom kitchen</code><br><code>attr MyCoffee displayName Kaffee|Coffee</code><br>
+  Danach zeigt <code>get &lt;Name&gt; check</code>, ob alles erkannt wurde. Das Display bekommt den neuen Plan von selbst.</ul><br>
+  <a id="WallDisplay-set"></a>
+  <b>Set</b>
+  <ul>
+    <li><a id="WallDisplay-set-debug"></a>debug on [Minuten] | off<br>Testzugang des Displays, ohne Angabe 15 Minuten, h&ouml;chstens 60.</li>
+    <li><a id="WallDisplay-set-selftest"></a>selftest [&lt;Ger&auml;t&gt;]<br>Ohne Ger&auml;t dr&uuml;ckt das Display alle seine Tasten selbst und meldet Zust&auml;nde, Texte und Befehle.
+        FHEM vergleicht alles, es wird nichts geschaltet. Das dauert etwa eine Minute, dabei hat das Display einen roten Rahmen.
+        Mit Ger&auml;t wird dieses Licht oder dieser Schalter &uuml;ber die Taste am Display <b>wirklich</b> einmal um- und zur&uuml;ckgeschaltet. Gesch&uuml;tzte Ger&auml;te werden abgelehnt.
+        Debug wird daf&uuml;r bei Bedarf ein- und danach wieder ausgeschaltet. Ergebnis: Readings selfTest (running, ok, failed), selfTestInfo, selfTestErrors
+        und <code>get selftest</code>. Braucht Firmware ab 0.4.0 und das Reading test_report.</li>
+    <li><a id="WallDisplay-set-press"></a>press &lt;Ger&auml;t&gt; &lt;Taste&gt;<br>Dr&uuml;ckt eine Taste am Display, das Ger&auml;t wird <b>wirklich</b> geschaltet.
+        Tasten: up, toggle, down (Licht), toggle (Schalter), up, stop, down (Rollladen), power, minus, plus, mode, fan (Klima).</li>
+    <li><a id="WallDisplay-set-update"></a>update<br>Liest die Attribute neu und sendet Plan und Zust&auml;nde. Nach einem <code>reload</code> des Moduls n&ouml;tig.</li>
+  </ul><br>
+  <a id="WallDisplay-get"></a>
+  <b>Get</b>
+  <ul>
+    <li><a id="WallDisplay-get-check"></a>check<br>Fehler in der Konfiguration und die erkannten Ger&auml;tearten.</li>
+    <li><a id="WallDisplay-get-plan"></a>plan, states<br>Die Nachrichten f&uuml;r das Display. Es wird nichts gesendet.</li>
+    <li><a id="WallDisplay-get-selftest"></a>selftest<br>Ergebnis des letzten Selbsttests mit allen Fehlern.</li>
+    <li><a id="WallDisplay-get-test"></a>test &lt;Befehl als JSON&gt;<br>Zeigt, was ein Befehl vom Display ausl&ouml;sen w&uuml;rde. Es wird nichts geschaltet.</li>
+  </ul><br>
+  <a id="WallDisplay-attr"></a>
+  <b>Attribute</b>
+  <ul>
+    <li><a id="WallDisplay-attr-floors"></a>floors<br>Eine Zeile je Etage: <code>id Name</code>, z.B. <code>ground Erdgeschoss|Ground floor</code></li>
+    <li><a id="WallDisplay-attr-rooms"></a>rooms<br>Eine Zeile je Raum: <code>id Etage Name</code>, z.B. <code>kitchen ground K&uuml;che|Kitchen</code>. Die Reihenfolge gilt auch am Display.</li>
+    <li><a id="WallDisplay-attr-language"></a>language de|en<br>Sprache des Displays.</li>
+    <li><a id="WallDisplay-attr-weatherDevice"></a>weatherDevice<br>Ein DWD_OpenData-Ger&auml;t mit st&uuml;ndlicher Vorhersage (ww, Neff, SunUp, TTT).</li>
+    <li><a id="WallDisplay-attr-outdoorTemp"></a>outdoorTemp<br>Liste aus <code>Ger&auml;t:Reading</code>, nur Werte der letzten 30 Minuten z&auml;hlen. Hat ein Ger&auml;t das Reading power mit dem Wert off, wird es bevorzugt.</li>
+    <li><a id="WallDisplay-attr-neverControl"></a>neverControl<br>Regul&auml;rer Ausdruck mit Ger&auml;ten, die nie geschaltet werden d&uuml;rfen, z.B. Tore. Sie werden auch mit displayRoom abgelehnt.</li>
+    <li><a id="WallDisplay-attr-disable"></a>disable<br>Sendet nichts und f&uuml;hrt nichts aus.</li>
+  </ul><br>
+  <b>Attribute der angezeigten Ger&auml;te</b>
+  <ul>
+    <li>displayRoom: id des Raums. Bei mehreren Displays gilt <code>Display:Raum</code> nur f&uuml;r eines davon (displayMonitor: Option display=Name).</li>
+    <li>displayName: Beschriftung, <code>deutsch|englisch</code> oder ein Text, h&ouml;chstens 20 Zeichen. Ohne Angabe gilt der alias.</li>
+    <li>displayOptions: Name=Wert, mit Leerzeichen getrennt. Meist nicht n&ouml;tig.
+      <ul>
+        <li>type: hue, zigbee, wled, dimmer, nanoleaf, tasmota, tplink, switch, wfrac, shutter, somfy. Ohne Angabe wird die Art erkannt.</li>
+        <li>order: Zahl f&uuml;r die Position im Raum. field: Name im Zustand. id: Name im Befehl.</li>
+        <li>members=a,b: Das Element zeigt und schaltet mehrere Ger&auml;te. source=a: Zustand und Befehle geh&ouml;ren zu einem anderen Ger&auml;t.
+            mirror=1: Das Ger&auml;t selbst wird mitgeschaltet, z.B. ein dummy.</li>
+        <li>channel=POWER2: ein Relais eines Tasmota-Ger&auml;ts. guarded=1: Ausschalten braucht einen langen Druck. dimmable=0: ohne Helligkeit.</li>
+        <li>power=Steckdose powerDelay=20: Das Licht h&auml;ngt an einer schaltbaren Steckdose.</li>
+        <li>before="cancel x quiet|set y off": FHEM-Befehle vor jedem Befehl.</li>
+        <li>min, max, step, modes, fans: Grenzen einer Klimaanlage.</li>
+      </ul></li>
+    <li>displayMonitor: Zeigt das Ger&auml;t auf der reinen Anzeigeseite: <code>contact</code>, <code>motion</code>, <code>power</code> oder <code>gate</code>, danach Optionen
+      name="Haust&uuml;r|Front door", reading, timeReading, maxAge (Sekunden, bis der Wert grau wird), order, field, bei Toren closed und open (Readings der Endschalter).</li>
+  </ul>
+</ul>
+
+=end html_DE
+=cut

@@ -1,0 +1,122 @@
+# Guide
+
+[Deutsch](../de/anleitung.md)
+
+Tested with FHEM (feature level 6.5), Perl 5.34 and ESPHome 2026.12.2.
+
+## 1. What you need
+
+- FHEM with an `MQTT2_SERVER` that the display can reach over Wi-Fi. If the display is in a separate network for devices, the firewall must allow this one connection to FHEM.
+- A [supported board](../../hardware/waveshare-esp32-c6-touch-lcd-1.47.md) and a USB cable with data lines
+- A computer with Python and [ESPHome](https://esphome.io/guides/installing_esphome)
+
+## 2. Prepare FHEM
+
+Install the module:
+```
+update all https://raw.githubusercontent.com/RaspiLED/fhem-walldisplay/main/controls_fhem-walldisplay.txt
+reload 98_WallDisplay.pm
+```
+With `update add` and the same address, the module is included in every later `update`.
+
+If there is no MQTT server yet:
+```
+define MQTT2_FHEM_Server MQTT2_SERVER 1883 global
+define allowed_MQTT allowed MQTT2_FHEM_Server
+set allowed_MQTT basicAuth wall_display <password>
+```
+Create the device for the connection and the display. The name after `MQTT2_DEVICE` is the `mqtt_client_id` of the firmware:
+```
+define Display_MQTT MQTT2_DEVICE wall_display
+attr Display_MQTT readingList wall-display/command:.* command\
+  wall-display/hello:.* hello\
+  wall-display/status:.* status\
+  wall-display/test_report:.* test_report\
+  wall-display/info:.* { json2nameValue($EVENT, "info_", $JSONMAP) }
+define Panel WallDisplay Display_MQTT
+```
+If autocreate has already made a device with this id, you can keep it and only change its `readingList`.
+
+## 3. Build the firmware
+
+```bash
+git clone https://github.com/RaspiLED/fhem-walldisplay.git
+cd fhem-walldisplay/firmware
+cp example-house.yaml my-house.yaml
+cp secrets.example.yaml secrets.yaml
+```
+Enter the address of FHEM in `my-house.yaml`, and Wi-Fi, MQTT and your own passwords in `secrets.yaml`. Then connect the board over USB:
+```bash
+esphome run my-house.yaml
+```
+Later versions are installed over Wi-Fi. Leave the display alone for about 90 seconds afterwards: if it is restarted earlier, it returns to the old version. With some boards, just opening the USB port restarts the board.
+
+**Guest Wi-Fi:** `guest_wifi_passwords` is empty (no QR code), `"*=password"` (always the same) or a list with one password per month: `"2027-01=password1;2027-02=password2;"`. Anyone in front of the display can read the password.
+
+## 4. Rooms and devices
+
+One line per floor and room. In the input field of FHEMWEB simply use new lines:
+```
+attr Panel floors ground Erdgeschoss|Ground floor\
+upper Obergeschoss|Upper floor
+attr Panel rooms kitchen ground Küche|Kitchen\
+bedroom upper Schlafzimmer|Bedroom
+attr Panel language en
+```
+Add a device:
+```
+attr MyCoffee displayRoom kitchen
+attr MyCoffee displayName Kaffee|Coffee
+```
+The type is recognised for Hue, Zigbee2MQTT, WLED, Tasmota, TP-Link HS110, Nanoleaf, Somfy, WF-RAC and all devices whose `setList` contains on/off, pct or open/close. Check it:
+```
+get Panel check
+```
+Examples for special cases:
+
+| Wish | Attribute |
+|---|---|
+| Several lamps as one | `attr Lamp1 displayOptions members=Lamp1,Lamp2` |
+| One relay of a Tasmota power strip | `attr Strip displayOptions channel=POWER2` |
+| Off only with a long press | `attr Printer displayOptions guarded=1` |
+| Lamp behind a switched socket | `attr Lamp displayOptions power=Socket powerDelay=20` |
+| Only show a door | `attr Door displayMonitor contact name="Haustür\|Front door" maxAge=90000` |
+| Only show a gate | `attr Gate displayMonitor gate closed=Close open=Open` |
+
+**Important:** the display hangs on the wall without a lock. Gates and doors should never be switchable:
+```
+attr Panel neverControl MyGate|MyDoorOpener
+```
+Weather and outdoor temperature are optional: `weatherDevice` (DWD_OpenData) and `outdoorTemp`. All attributes are explained in `help WallDisplay`.
+
+## 5. Self test
+
+```
+set Panel selftest
+get Panel selftest
+```
+The display opens every room, presses every key and reports the commands. FHEM compares them, **nothing** is switched. This takes about a minute.
+
+`set Panel selftest <device>` **really** switches one light or switch over and back. `set Panel press <device> <key>` **really** presses a single key.
+
+With `remote_test: "false"` in `my-house.yaml` the test access is left out completely. The self test does not work then.
+
+## 6. If something does not work
+
+| Display shows | Cause |
+|---|---|
+| "Waiting for plan" | FHEM has not sent anything: look at `get Panel check`, then `set Panel update` |
+| States stay "?" | no connection to FHEM, the last page shows Wi-Fi and MQTT |
+| "offline" | FHEM itself cannot reach the device |
+| "Unknown module WallDisplay" | `reload 98_WallDisplay.pm` is missing |
+| Self test: the display does not answer | line `test_report` is missing in `readingList`, or `remote_test` is off |
+
+FHEM does not save devices from a file read with `include` to `fhem.cfg`. The example house therefore belongs in a test installation. `delete room=WallDisplay_Example` removes it again.
+
+## Another board
+
+1. Copy a file in `firmware/boards` and change chip, pins, display (id `lcd`), touch (id `touch`) and backlight.
+2. Enter this file at `board:` in `my-house.yaml`.
+3. The pages are drawn for 172 x 320 pixels. For another size the dimensions in `common.yaml`, `parts/rooms.h` and `parts/remote_test.h` must be changed too.
+
+Files for more boards are welcome, please with a photo and without your own credentials.

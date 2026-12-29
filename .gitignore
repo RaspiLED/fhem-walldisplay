@@ -1,0 +1,9 @@
+secrets.yaml
+*.bin
+*.elf
+.esphome/
+__pycache__/
+.DS_Store
+# own houses
+firmware/*-house.yaml
+!firmware/example-house.yaml
