@@ -41,7 +41,7 @@ If autocreate has already made a device with this id, you can keep it and only c
 
 ### Ready-made firmware (recommended)
 
-1. Download the file `walldisplay-…-factory.bin` for your board from the [releases](https://github.com/RaspiLED/fhem-walldisplay/releases).
+1. Download the file `walldisplay-…-factory.bin` for your board from the [releases](https://github.com/RaspiLED/fhem-walldisplay/releases/latest).
 2. Connect the board over USB and open [web.esphome.io](https://web.esphome.io) in Chrome or Edge: **Connect**, choose the port, **Install** and select the file. Or use [esptool](https://docs.espressif.com/projects/esptool/):
    ```bash
    esptool --chip esp32c6 write-flash 0x0 walldisplay-0.7.0-waveshare-esp32-c6-touch-lcd-1.47-factory.bin

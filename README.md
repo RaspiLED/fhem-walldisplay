@@ -11,6 +11,19 @@ A small touch display for the wall that shows and controls the rooms of a [FHEM]
 
 *The invented example house, German or English. The red frame only appears in test mode.*
 
+## Download
+
+**[Download the ready-made firmware](https://github.com/RaspiLED/fhem-walldisplay/releases/latest)**, at the bottom under "Assets":
+
+| File | What for |
+|---|---|
+| `walldisplay-…-factory.bin` | **the right file to install over USB**, the first time and for new versions |
+| `walldisplay-usb-setup.html` | page for Chrome or Edge to enter Wi-Fi and FHEM over USB (not needed for setup with a phone) |
+| `walldisplay-…-ota.bin` | only for updates over Wi-Fi with ESPHome |
+| `SHA256SUMS`, `licenses.zip` | checksums and licenses |
+
+Next step: [install the firmware](docs/en/guide.md#3-install-the-firmware). The source code of the firmware is in the folder [`firmware`](firmware), the module for FHEM in the folder [`FHEM`](FHEM).
+
 ## What it can do
 
 - Home page with clock, date, weather, outdoor temperature and a QR code for the guest Wi-Fi
@@ -35,7 +48,7 @@ Another board needs one more file in [`firmware/boards`](firmware/boards), see t
    ```
    update all https://raw.githubusercontent.com/RaspiLED/fhem-walldisplay/main/controls_fhem-walldisplay.txt
    ```
-2. Install the [ready-made firmware](https://github.com/RaspiLED/fhem-walldisplay/releases) over USB and enter Wi-Fi and FHEM: [with a phone](docs/en/guide.md#way-a-with-a-phone) (scan the QR code on the display) or [over USB](docs/en/guide.md#way-b-over-usb) (in the browser or a terminal).
+2. Install the [ready-made firmware](https://github.com/RaspiLED/fhem-walldisplay/releases/latest) over USB and enter Wi-Fi and FHEM: [with a phone](docs/en/guide.md#way-a-with-a-phone) (scan the QR code on the display) or [over USB](docs/en/guide.md#way-b-over-usb) (in the browser or a terminal).
 3. Give your devices the attribute `displayRoom`.
 
 Every step is explained in the [guide](docs/en/guide.md). To try it without real devices, use the [example house](examples/fhem-example.cfg).
@@ -49,7 +62,7 @@ Every step is explained in the [guide](docs/en/guide.md). To try it without real
 | `hardware/` | boards, pins, notes |
 | `examples/` | invented house for FHEM |
 | `docs/` | guide in English and German, [MQTT protocol](docs/en/protocol.md) |
-| `tools/` | Python helper for screenshots |
+| `tools/` | setup over USB in a terminal (`usb_setup.py`), screenshots and build helpers |
 
 ## Privacy
 

@@ -11,6 +11,19 @@ Ein kleines Touch-Display für die Wand, das die Räume eines [FHEM](https://fhe
 
 *Das erfundene Demohaus, auf Deutsch oder Englisch. Der rote Rahmen erscheint nur im Testmodus.*
 
+## Download
+
+**[Fertige Firmware herunterladen](https://github.com/RaspiLED/fhem-walldisplay/releases/latest)**, dort unten unter „Assets“:
+
+| Datei | Wofür |
+|---|---|
+| `walldisplay-…-factory.bin` | **die richtige Datei zum Aufspielen per USB**, beim ersten Mal und bei neuen Versionen |
+| `walldisplay-usb-setup.html` | Seite für Chrome oder Edge, um WLAN und FHEM über USB einzutragen (nicht nötig bei Einrichtung mit dem Handy) |
+| `walldisplay-…-ota.bin` | nur für Updates über WLAN mit ESPHome |
+| `SHA256SUMS`, `licenses.zip` | Prüfsummen und Lizenzen |
+
+So geht es weiter: [Firmware aufspielen](docs/de/anleitung.md#3-firmware-aufspielen). Der Quelltext der Firmware liegt im Ordner [`firmware`](firmware), das Modul für FHEM im Ordner [`FHEM`](FHEM).
+
 ## Was es kann
 
 - Startseite mit Uhr, Datum, Wetter, Außentemperatur und QR-Code für das Gäste-WLAN
@@ -35,7 +48,7 @@ Ein anderes Board braucht eine weitere Datei in [`firmware/boards`](firmware/boa
    ```
    update all https://raw.githubusercontent.com/RaspiLED/fhem-walldisplay/main/controls_fhem-walldisplay.txt
    ```
-2. Die [fertige Firmware](https://github.com/RaspiLED/fhem-walldisplay/releases) über USB aufspielen und WLAN und FHEM eintragen: [mit dem Handy](docs/de/anleitung.md#weg-a-mit-dem-handy) (QR-Code am Display scannen) oder [über USB](docs/de/anleitung.md#weg-b-über-usb) (im Browser oder Terminal).
+2. Die [fertige Firmware](https://github.com/RaspiLED/fhem-walldisplay/releases/latest) über USB aufspielen und WLAN und FHEM eintragen: [mit dem Handy](docs/de/anleitung.md#weg-a-mit-dem-handy) (QR-Code am Display scannen) oder [über USB](docs/de/anleitung.md#weg-b-über-usb) (im Browser oder Terminal).
 3. Den eigenen Geräten das Attribut `displayRoom` geben.
 
 Jeden Schritt erklärt die [Anleitung](docs/de/anleitung.md). Zum Ausprobieren ohne echte Geräte gibt es das [Demohaus](examples/fhem-example.cfg).
@@ -49,7 +62,7 @@ Jeden Schritt erklärt die [Anleitung](docs/de/anleitung.md). Zum Ausprobieren o
 | `hardware/` | Boards, Anschlüsse, Hinweise |
 | `examples/` | erfundenes Haus für FHEM |
 | `docs/` | Anleitung auf Deutsch und Englisch, [MQTT-Protokoll](docs/en/protocol.md) (nur Englisch) |
-| `tools/` | Python-Helfer für Bildschirmfotos |
+| `tools/` | Einrichtung über USB im Terminal (`usb_setup.py`), Bildschirmfotos und Helfer zum Bauen |
 
 ## Datenschutz
 
