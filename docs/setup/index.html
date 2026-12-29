@@ -1,0 +1,68 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><!-- SPDX-License-Identifier: GPL-3.0-or-later. Made by tools/make_page.py --><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; form-action 'none'"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Wall Display</title><style>
+body{font:16px/1.4 sans-serif;margin:0 auto;max-width:32em;padding:12px;background:#f4f4f4;color:#111}
+fieldset{background:#fff;border:1px solid #ccc;border-radius:8px;margin:0 0 14px;padding:10px 14px}legend{font-weight:700}
+label{display:block;margin:10px 0 2px}input,select,button{font:inherit;box-sizing:border-box;width:100%;padding:9px;border:1px solid #888;border-radius:6px;background:#fff;color:#111}
+input[type=checkbox]{width:auto;margin-right:6px}small{color:#555;display:block}.bad{border:2px solid #c00}button{background:#1e5a9a;color:#fff;border:0;padding:13px}
+#msg{font-weight:700;margin:12px 0}summary{cursor:pointer;font-weight:700;padding:4px 0}.r{background:#8a1f1f;margin-top:24px}
+</style></head><body><h2>Wall Display</h2><form id="f"></form><div id="msg" role="status"></div><script>
+var D=(navigator.language||'').slice(0,2)=='de';function T(d,e){return D?d:e}
+var Z=[['','Europe/Berlin'],['GMT0BST,M3.5.0/1,M10.5.0','Europe/London'],['WET0WEST,M3.5.0/1,M10.5.0','Europe/Lisbon'],['CET-1CEST,M3.5.0,M10.5.0/3','Europe/Paris, Vienna, Zurich, Rome'],['EET-2EEST,M3.5.0/3,M10.5.0/4','Europe/Helsinki, Athens'],['MSK-3','Europe/Moscow'],['UTC0','UTC'],['EST5EDT,M3.2.0,M11.1.0','America/New_York'],['CST6CDT,M3.2.0,M11.1.0','America/Chicago'],['MST7MDT,M3.2.0,M11.1.0','America/Denver'],['PST8PDT,M3.2.0,M11.1.0','America/Los_Angeles'],['IST-5:30','Asia/Kolkata'],['CST-8','Asia/Shanghai'],['JST-9','Asia/Tokyo'],['AEST-10AEDT,M10.1.0,M4.1.0/3','Australia/Sydney'],['NZST-12NZDT,M9.5.0,M4.1.0/3','Pacific/Auckland']];
+var f=document.getElementById('f'),msg=document.getElementById('msg');
+function el(t,p,a){var e=document.createElement(t);for(var k in a)e[k]=a[k];p.appendChild(e);return e}
+function box(t,det){if(det){var d=el('details',el('fieldset',f,{}),{});el('summary',d,{textContent:t});return d}var b=el('fieldset',f,{});el('legend',b,{textContent:t});return b}
+function add(p,n,t,V,o){o=o||{};el('label',p,{textContent:t,htmlFor:n});var i;
+if(o.list){i=el('select',p,{id:n,name:n});o.list.forEach(function(x){el('option',i,{value:x[0],textContent:x[1]})})}
+else i=el('input',p,{id:n,name:n,type:o.secret?'password':'text',maxLength:o.max||64,autocomplete:'off',autocapitalize:'none',spellcheck:false});
+if(o.secret){if(V[n]){i.placeholder=T('gespeichert, leer lassen = behalten','saved, leave empty to keep');var l=el('label',p,{});el('input',l,{type:'checkbox',name:n+'_del',value:'1'});l.appendChild(document.createTextNode(T('löschen','delete')))}}
+else{if(o.list&&![].some.call(i.options,function(x){return x.value==V[n]}))el('option',i,{value:V[n],textContent:V[n]});i.value=V[n]}
+if(o.hint)el('small',p,{textContent:o.hint});return i}
+function build(V,nets){var b=box(T('WLAN','Wi-Fi')),s=add(b,'ssid',T('Name des WLANs (2,4 GHz)','Network name (2.4 GHz)'),V,{max:32});
+var dl=el('datalist',b,{id:'nets'});nets.forEach(function(n){el('option',dl,{value:n})});s.setAttribute('list','nets');
+add(b,'wifi_pw',T('Passwort','Password'),V,{secret:1});
+b=box('FHEM / MQTT');add(b,'host',T('Adresse von FHEM, z.B. 192.168.1.10','Address of FHEM, e.g. 192.168.1.10'),V,{max:100});
+add(b,'port','Port',V,{max:5});add(b,'user',T('Benutzer','User'),V);add(b,'mqtt_pw',T('Passwort','Password'),V,{secret:1,max:100});
+b=box(T('Anzeige','Display'));add(b,'lang',T('Sprache bis zum ersten Plan','Language until the first plan'),V,{list:[['de','Deutsch'],['en','English']]});add(b,'tz',T('Zeitzone','Time zone'),V,{list:Z});
+b=box(T('Gäste-WLAN mit QR-Code (freiwillig)','Guest Wi-Fi with QR code (optional)'),1);add(b,'guest_ssid',T('Name des Gäste-WLANs','Name of the guest network'),V,{max:32});
+add(b,'guest_pw',T('Passwort des Gäste-WLANs','Password of the guest network'),V,{secret:1,max:1200,hint:T('Wird am Display angezeigt. Ein Passwort je Monat: 2027-01=Passwort1;2027-02=Passwort2;','Shown on the display. One password per month: 2027-01=password1;2027-02=password2;')});
+add(b,'guest_min',T('Monatswechsel: Minuten nach Mitternacht','Change of month: minutes after midnight'),V,{max:4});
+b=box(T('Mehr (meist nicht nötig)','More (usually not needed)'),1);
+add(b,'client',T('MQTT-Kennung','MQTT client id'),V,{max:32,hint:'define ... MQTT2_DEVICE <'+T('Kennung','id')+'>. '+T('Muss je Display anders sein.','Must differ for each display.')});
+add(b,'prefix',T('Anfang der MQTT-Topics','Start of the MQTT topics'),V,{max:48,hint:T('Muss je Display anders sein.','Must differ for each display.')});
+add(b,'home',T('Name der Hausautomatisierung','Name of the home automation'),V,{max:16});add(b,'source',T('Quelle der Wetterdaten','Source of the weather data'),V,{max:60});
+add(b,'ota_pw',T('Passwort für Updates über WLAN, ab 8 Zeichen','Password for updates over Wi-Fi, from 8 characters'),V,{secret:1,hint:T('Leer: keine Updates über WLAN','Empty: no updates over Wi-Fi')});
+add(b,'test_pw',T('Passwort für Bildschirmfotos, ab 16 Zeichen','Password for screenshots, from 16 characters'),V,{secret:1,hint:T('Leer: keine Bildschirmfotos. Der Selbsttest geht auch ohne.','Empty: no screenshots. The self test works without it.')});
+el('button',f,{type:'submit',textContent:T('Speichern und neu starten','Save and restart')});
+var r=el('button',f,{type:'button',className:'r',textContent:T('Alles löschen','Erase everything')});r.onclick=function(){if(confirm(T('Alle Einstellungen auf dem Display löschen?','Erase all settings on the display?')))send('/erase','')}}
+function send(u,b){msg.textContent='...';post(u,b).then(function(r){var t=r.text;[].forEach.call(document.querySelectorAll('.bad'),function(x){x.className=''});
+if(r.ok){msg.textContent=T('Gespeichert. Das Display startet neu und verbindet sich.','Saved. The display restarts and connects.');f.hidden=true}
+else{var e=document.getElementById(t);msg.textContent=T('Bitte das rot markierte Feld prüfen.','Please check the field marked in red.');if(e){e.className='bad';if(e.closest('details'))e.closest('details').open=true;e.focus()}}}).catch(function(){msg.textContent=T('Keine Verbindung zum Display.','No connection to the display.')})}
+f.onsubmit=function(e){e.preventDefault();send('/save',new URLSearchParams(new FormData(f)).toString())};
+// Setup over the USB cable with Web Serial (Chrome or Edge on a computer). tools/make_page.py puts this into the page.
+var port,reader,buf='',wait=null,bar=el('div',document.body,{});document.body.insertBefore(bar,f);
+var hello=el('p',bar,{textContent:T('Das Display per USB anschließen, dann verbinden. Die Eingaben gehen nur über das Kabel zum Display, nicht ins Internet.','Connect the display over USB, then press the button. What you enter only goes to the display through the cable, not to the internet.')});
+var go=el('button',bar,{type:'button',textContent:T('Mit dem Display verbinden','Connect to the display')});
+var sleep=function(ms){return new Promise(function(r){setTimeout(r,ms)})};
+function take(text){buf+=text;for(var i;(i=buf.indexOf('\n'))>=0;){var l=buf.slice(0,i).trim();buf=buf.slice(i+1);if(l.indexOf('@@SETUP ')==0&&wait){var w=wait;wait=null;w(l.slice(8))}}if(buf.length>9000)buf=''}
+async function listen(){var d=new TextDecoder();try{reader=port.readable.getReader();for(;;){var x=await reader.read();if(x.done)break;take(d.decode(x.value,{stream:true}))}}catch(e){}try{reader.releaseLock()}catch(e){}}
+async function open(){await port.open({baudRate:115200,bufferSize:4096});listen()}
+async function reopen(){try{await reader.cancel()}catch(e){}await sleep(200);try{await port.close()}catch(e){}
+var known=await navigator.serial.getPorts();if(known.indexOf(port)<0&&known.length)port=known[0];await open()}
+async function command(line,ms){var got=new Promise(function(r){wait=r}),b=new TextEncoder().encode('\n'+line+'\n'),w=port.writable.getWriter();
+try{for(var i=0;i<b.length;i+=64){await w.write(b.slice(i,i+64));await sleep(25)}}finally{w.releaseLock()}
+return Promise.race([got,sleep(ms).then(function(){return null})])}
+async function values(tries,good){for(var i=0;i<tries;i++){try{var j=JSON.parse(await command('setup values',2000));if(good(j))return j}catch(e){if(!port.readable||!port.writable)try{await reopen()}catch(e2){}}await sleep(700)}return null}
+async function post(u,b){var t=null;for(var i=0;i<4&&(t===null||t=='length');i++)t=await command(u=='/erase'?'setup erase':'setup save '+b.length+' '+b,3000);
+if(t===null||t=='length')throw 0;var ok=t=='ok'||t=='restarting';if(ok)after(u);return{ok:ok,text:t}}
+async function after(u){if(u=='/erase'){await sleep(50);msg.textContent=T('Gelöscht. Das Display startet neu.','Erased. The display restarts.');return}
+await sleep(5000);var j=await values(45,function(j){return j.setup||j.wifi&&j.mqtt||j.wifi&&++seen>12});
+msg.textContent=!j?T('Keine Antwort nach dem Neustart. Was am Display steht, gilt.','No answer after the restart. Please look at the display.'):j.setup?T('WLAN nicht erreicht. Bitte Name und Passwort prüfen und neu verbinden.','Wi-Fi not reached. Please check name and password and connect again.')
+:T('Mit dem WLAN verbunden, Adresse ','Connected to Wi-Fi, address ')+j.ip+'. '+(j.mqtt?T('FHEM ist verbunden. Fertig.','FHEM is connected. Done.'):T('FHEM antwortet noch nicht. Bitte Adresse, Port, Benutzer und Passwort prüfen.','FHEM does not answer yet. Please check address, port, user and password.'))}
+var seen=0;
+go.onclick=async function(){try{port=await navigator.serial.requestPort({filters:[{usbVendorId:0x303a}]})}catch(e){return}
+go.disabled=true;msg.textContent=T('Verbinde ...','Connecting ...');
+try{await open()}catch(e){msg.textContent=T('Der Anschluss ist belegt. Bitte andere Programme schließen, die ihn benutzen.','The port is in use. Please close other programs that use it.');go.disabled=false;return}
+var j=await values(12,function(j){return j.ready});
+if(!j){msg.textContent=T('Keine Antwort. Das Display braucht die Firmware ab 0.7.0.','No answer. The display needs firmware 0.7.0 or newer.');go.disabled=false;try{await reader.cancel();await sleep(200);await port.close()}catch(e){}return}
+bar.hidden=true;msg.textContent='';build(j.values,j.networks)};
+if(!navigator.serial){go.disabled=true;msg.textContent=T('Dieser Browser kann kein USB. Bitte Chrome oder Edge am Rechner benutzen.','This browser cannot use USB. Please use Chrome or Edge on a computer.')}
+</script></body></html>

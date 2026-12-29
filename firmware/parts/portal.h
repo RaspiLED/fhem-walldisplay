@@ -106,6 +106,23 @@ static void apply(esphome::mqtt::MQTTClientComponent *mqtt, esphome::ESPHomeOTAC
 
 static void enter() { set_flag("setup", true); esphome::App.safe_reboot(); }
 
+// Used by the web page and over USB (parts/usb.h). Returns "ok" or what is wrong, mostly the name of a field.
+static std::string submit(const std::string &what, const std::string &body) {
+  if (restart_at) return "restarting";
+  if (what == "/erase") {
+    if (!erase()) return "flash";
+  } else if (what == "/save") {
+    std::string n[settings::COUNT];
+    for (int i = 0; i < settings::COUNT; i++) n[i] = settings::v[i];
+    settings::merge(body, n);
+    std::string bad = settings::check(n);
+    if (!bad.empty()) return bad;
+    if (!save(n)) return "flash";
+  } else return "";
+  restart_at = (esphome::millis() + 2500) | 1;
+  return "ok";
+}
+
 // ---------- Web page, runs in the task of the web server ----------
 static esp_err_t get(httpd_req_t *r) {
   last_use = esphome::millis();
@@ -130,20 +147,8 @@ static esp_err_t post(httpd_req_t *r) {
     if (n <= 0) return ESP_FAIL;
     at += n;
   }
-  if (restart_at) return say("409 Conflict", "restarting");
-  if (u == "/erase") {
-    if (!erase()) return say("500 Internal Server Error", "flash");
-  } else if (u == "/save") {
-    std::string n[settings::COUNT];
-    for (int i = 0; i < settings::COUNT; i++) n[i] = settings::v[i];
-    settings::merge(body, n);
-    std::string bad = settings::check(n);
-    if (!bad.empty()) return say("400 Bad Request", bad.c_str());
-    if (!save(n)) return say("500 Internal Server Error", "flash");
-  } else return say("404 Not Found", "");
-  esp_err_t e = say("200 OK", "ok");
-  restart_at = (esphome::millis() + 2500) | 1;
-  return e;
+  std::string e = submit(u, body);
+  return say(e == "ok" ? "200 OK" : e == "restarting" ? "409 Conflict" : e == "flash" ? "500 Internal Server Error" : e.empty() ? "404 Not Found" : "400 Bad Request", e.c_str());
 }
 
 // Answers every name with the address of the display, so that phones find the page
@@ -261,7 +266,8 @@ static void start() {
 static void loop() {
   uint32_t now = esphome::millis();
   if (!active) {
-    if (!fresh) return;
+    if (restart_at && (int32_t) (now - restart_at) >= 0) esphome::App.safe_reboot();   // saved over USB
+    if (!fresh || restart_at) return;
     if (esphome::wifi::global_wifi_component->is_connected()) { fresh = false; set_flag("fresh", false); }
     else if (now > GIVE_UP_MS) { ESP_LOGW(LOG, "Wi-Fi not reached, back to setup"); enter(); }
     return;

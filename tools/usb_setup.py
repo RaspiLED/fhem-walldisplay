@@ -1,0 +1,188 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Sets up the wall display over the USB cable, in a terminal and without a browser (also over SSH).
+
+  python3 usb_setup.py            ask for Wi-Fi and FHEM
+  python3 usb_setup.py --all      ask for everything, also guest Wi-Fi, time zone and MQTT names
+  python3 usb_setup.py --status   only show what is set up and whether it is connected
+  python3 usb_setup.py --erase    erase all settings
+
+Needs pyserial (pip install pyserial, already there with ESPHome or esptool) and firmware 0.7.0 or newer.
+Passwords are never shown and never read from the command line."""
+import argparse
+import getpass
+import json
+import locale
+import os
+import sys
+import time
+import urllib.parse
+
+import serial
+from serial.tools import list_ports
+
+GERMAN = (os.environ.get("LC_ALL") or os.environ.get("LC_MESSAGES") or os.environ.get("LANG") or locale.getlocale()[0] or "").startswith("de")
+MAIN = ("ssid", "wifi_pw", "host", "port", "user", "mqtt_pw")
+FIELDS = {
+    "ssid": ("WLAN-Name (2,4 GHz)", "Wi-Fi name (2.4 GHz)"), "wifi_pw": ("WLAN-Passwort", "Wi-Fi password"),
+    "host": ("Adresse von FHEM", "Address of FHEM"), "port": ("MQTT-Port", "MQTT port"),
+    "user": ("MQTT-Benutzer", "MQTT user"), "mqtt_pw": ("MQTT-Passwort", "MQTT password"),
+    "lang": ("Sprache (de oder en)", "Language (de or en)"), "tz": ("Zeitzone in POSIX-Form", "Time zone in POSIX form"),
+    "guest_ssid": ("Name des Gäste-WLANs", "Name of the guest Wi-Fi"), "guest_pw": ("Passwort des Gäste-WLANs", "Password of the guest Wi-Fi"),
+    "guest_min": ("Monatswechsel, Minuten nach Mitternacht", "Change of month, minutes after midnight"),
+    "client": ("MQTT-Kennung", "MQTT client id"), "prefix": ("Anfang der MQTT-Topics", "Start of the MQTT topics"),
+    "home": ("Name der Hausautomatisierung", "Name of the home automation"), "source": ("Quelle der Wetterdaten", "Source of the weather data"),
+    "ota_pw": ("Passwort für Updates über WLAN, ab 8 Zeichen", "Password for updates over Wi-Fi, from 8 characters"),
+    "test_pw": ("Passwort für Bildschirmfotos, ab 16 Zeichen", "Password for screenshots, from 16 characters"),
+}
+
+
+def t(de, en):
+    return de if GERMAN else en
+
+
+class Display:
+    def __init__(self, port):
+        self.wanted, self.port = port, None
+        self.open()
+
+    def open(self):
+        end = time.time() + 10
+        while True:
+            names = [self.wanted] if self.wanted else [p.device for p in list_ports.comports() if p.vid == 0x303A]
+            if len(names) > 1:
+                sys.exit(t("Mehrere Boards gefunden, bitte mit --port eines wählen: ", "Several boards found, choose one with --port: ") + ", ".join(names))
+            try:
+                if names:
+                    p = serial.Serial()
+                    p.port, p.baudrate, p.timeout, p.write_timeout, p.dtr, p.rts = names[0], 115200, 0.2, 5, False, False
+                    p.open()
+                    self.port = p
+                    return
+            except (OSError, serial.SerialException) as e:
+                error = str(e)
+            else:
+                error = t("Kein Board am USB gefunden.", "No board found on USB.")
+            if time.time() > end:
+                sys.exit(error)
+            time.sleep(0.5)
+
+    def command(self, line, seconds):
+        """Answer of the display or None"""
+        try:
+            data = ("\n" + line + "\n").encode()
+            for i in range(0, len(data), 64):
+                self.port.write(data[i:i + 64])
+                time.sleep(0.025)
+            buffer, end = b"", time.time() + seconds
+            while time.time() < end:
+                buffer += self.port.read(4096)
+                for one in buffer.split(b"\n")[:-1]:
+                    if one.startswith(b"@@SETUP "):
+                        return one[8:].strip().decode("utf-8", "replace")
+        except (OSError, serial.SerialException):   # restarted
+            self.port.close()
+            time.sleep(0.5)
+            self.open()
+        return None
+
+    def values(self, seconds, good):
+        end = time.time() + seconds
+        while time.time() < end:
+            try:
+                j = json.loads(self.command("setup values", 2) or "")
+                if good(j):
+                    return j
+            except ValueError:
+                pass
+            time.sleep(0.5)
+        return None
+
+
+def show(j):
+    print(t("Firmware ", "Firmware ") + j["version"])
+    if j["setup"]:
+        print(t("Noch nicht eingerichtet, oder die Einrichtung ist offen.", "Not set up yet, or the setup is open."))
+        return
+    print((t("WLAN verbunden, Adresse ", "Wi-Fi connected, address ") + j["ip"]) if j["wifi"] else t("WLAN nicht verbunden", "Wi-Fi not connected"))
+    print(t("FHEM verbunden", "FHEM connected") if j["mqtt"] else t("FHEM nicht verbunden", "FHEM not connected"))
+
+
+def ask(names, j, changes):
+    if "ssid" in names and j["networks"]:
+        print(t("Gefundene WLANs: ", "Networks found: ") + ", ".join(j["networks"]))
+    for n in names:
+        old, label = j["values"][n], FIELDS[n][0 if GERMAN else 1]
+        if isinstance(old, bool):
+            hint = t(" [gespeichert, leer = behalten, - = löschen]", " [saved, empty = keep, - = delete]") if old else t(" [leer = keins]", " [empty = none]")
+            new = getpass.getpass(label + hint + ": ")
+            if new == "-":
+                changes.pop(n, None)
+                changes[n + "_del"] = "1"
+            elif new:
+                changes.pop(n + "_del", None)
+                changes[n] = new
+        else:
+            new = input(f"{label} [{changes.get(n, old)}]: ").strip()
+            if new:
+                changes[n] = "" if new == "-" else new
+
+
+def main():
+    a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    a.add_argument("--port")
+    a.add_argument("--all", action="store_true")
+    a.add_argument("--status", action="store_true")
+    a.add_argument("--erase", action="store_true")
+    a = a.parse_args()
+    print(t("Verbinde, das Display startet dabei neu ...", "Connecting, this restarts the display ..."))
+    d = Display(a.port)
+    j = d.values(25, lambda j: j["ready"])
+    if not j:
+        sys.exit(t("Keine Antwort. Das Display braucht die Firmware ab 0.7.0.", "No answer. The display needs firmware 0.7.0 or newer."))
+    if a.status:
+        if not j["setup"]:
+            j = d.values(25, lambda j: j["wifi"] and j["mqtt"]) or d.values(5, lambda j: True) or j
+        show(j)
+        return
+    if a.erase:
+        if input(t("Wirklich alle Einstellungen löschen? (ja/nein) ", "Really erase all settings? (yes/no) ")).strip() not in ("ja", "yes"):
+            return
+        ok = d.command("setup erase", 6) == "ok"
+        sys.exit(0 if ok and not print(t("Gelöscht, das Display startet neu.", "Erased, the display restarts.")) else t("Löschen fehlgeschlagen.", "Erasing failed."))
+    print(t("Leer lassen behält den Wert in Klammern, - löscht ihn.", "Leave empty to keep the value in brackets, - deletes it."))
+    names, changes = list(FIELDS) if a.all else list(MAIN), {}
+    while True:
+        ask(names, j, changes)
+        form = urllib.parse.urlencode(changes)
+        for _ in range(4):   # again if something got lost on the way
+            r = d.command(f"setup save {len(form)} {form}", 3)
+            if r not in (None, "length"):
+                break
+        if r in ("ok", "restarting"):
+            break
+        if r in FIELDS:
+            print(t("Bitte prüfen: ", "Please check: ") + FIELDS[r][0 if GERMAN else 1])
+            names = [r]
+        else:
+            sys.exit(t("Speichern fehlgeschlagen, bitte noch einmal versuchen: ", "Saving failed, please try again: ") + (r or t("keine Antwort", "no answer")))
+    print(t("Gespeichert, das Display startet neu und verbindet sich ...", "Saved, the display restarts and connects ..."))
+    time.sleep(4)
+    # The display opens the setup again if it does not reach the Wi-Fi within two minutes
+    j = d.values(150, lambda j: j["setup"] or j["wifi"])
+    if j and j["wifi"] and not j["mqtt"]:
+        j = d.values(20, lambda j: j["mqtt"]) or j
+    if not j:
+        sys.exit(t("Keine Antwort nach dem Neustart, bitte am Display nachsehen.", "No answer after the restart, please look at the display."))
+    if j["setup"]:
+        sys.exit(t("WLAN nicht erreicht. Bitte Name und Passwort prüfen und das Programm neu starten.", "Wi-Fi not reached. Please check name and password and start again."))
+    show(j)
+    if not j["mqtt"]:
+        sys.exit(t("Bitte Adresse, Port, Benutzer und Passwort von FHEM prüfen.", "Please check address, port, user and password of FHEM."))
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (KeyboardInterrupt, EOFError):
+        sys.exit("\n" + t("Abgebrochen, nichts gespeichert.", "Cancelled, nothing saved."))

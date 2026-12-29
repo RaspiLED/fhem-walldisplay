@@ -17,7 +17,7 @@ Ein kleines Touch-Display für die Wand, das die Räume eines [FHEM](https://fhe
 - Etagen und Räume mit Licht (dimmbar), Schaltern, Rollläden und Klimaanlagen
 - Schalter, die nicht aus Versehen ausgehen dürfen, zum Beispiel ein 3D-Drucker: aus nur mit langem Druck
 - Eine reine Anzeigeseite für Türen, Tore, Bewegung und Leistung
-- Einrichtung mit dem Handy, ohne die Firmware selbst zu bauen
+- Einrichtung mit dem Handy oder über USB, ohne die Firmware selbst zu bauen
 - Allein FHEM entscheidet, was geschaltet wird. Erlaubt sind nur Geräte mit `displayRoom`, und `neverControl` sperrt zum Beispiel Tore dauerhaft
 - Ein Selbsttest: Das Display drückt alle Tasten selbst, und FHEM prüft jeden Befehl, ohne etwas zu schalten
 
@@ -35,7 +35,7 @@ Ein anderes Board braucht eine weitere Datei in [`firmware/boards`](firmware/boa
    ```
    update all https://raw.githubusercontent.com/RaspiLED/fhem-walldisplay/main/controls_fhem-walldisplay.txt
    ```
-2. Die [fertige Firmware](https://github.com/RaspiLED/fhem-walldisplay/releases) über USB aufspielen und das Display mit dem Handy einrichten: QR-Code scannen, WLAN und FHEM eintragen.
+2. Die [fertige Firmware](https://github.com/RaspiLED/fhem-walldisplay/releases) über USB aufspielen und WLAN und FHEM eintragen: [mit dem Handy](docs/de/anleitung.md#weg-a-mit-dem-handy) (QR-Code am Display scannen) oder [über USB](docs/de/anleitung.md#weg-b-über-usb) (im Browser oder Terminal).
 3. Den eigenen Geräten das Attribut `displayRoom` geben.
 
 Jeden Schritt erklärt die [Anleitung](docs/de/anleitung.md). Zum Ausprobieren ohne echte Geräte gibt es das [Demohaus](examples/fhem-example.cfg).

@@ -17,7 +17,7 @@ A small touch display for the wall that shows and controls the rooms of a [FHEM]
 - Floors and rooms with lights (dimmable), switches, shutters and air conditioners
 - Switches that must not go off by accident, for example a 3D printer: off only with a long press
 - A read-only page for doors, gates, motion and power
-- Setup with a phone, without building the firmware
+- Setup with a phone or over USB, without building the firmware
 - FHEM alone decides what is switched. Only devices with `displayRoom` are allowed, and `neverControl` also blocks gates for good
 - A self test: the display presses all its keys itself and FHEM checks every command, without switching anything
 
@@ -35,7 +35,7 @@ Another board needs one more file in [`firmware/boards`](firmware/boards), see t
    ```
    update all https://raw.githubusercontent.com/RaspiLED/fhem-walldisplay/main/controls_fhem-walldisplay.txt
    ```
-2. Install the [ready-made firmware](https://github.com/RaspiLED/fhem-walldisplay/releases) over USB and set up the display with your phone: scan the QR code, enter Wi-Fi and FHEM.
+2. Install the [ready-made firmware](https://github.com/RaspiLED/fhem-walldisplay/releases) over USB and enter Wi-Fi and FHEM: [with a phone](docs/en/guide.md#way-a-with-a-phone) (scan the QR code on the display) or [over USB](docs/en/guide.md#way-b-over-usb) (in the browser or a terminal).
 3. Give your devices the attribute `displayRoom`.
 
 Every step is explained in the [guide](docs/en/guide.md). To try it without real devices, use the [example house](examples/fhem-example.cfg).

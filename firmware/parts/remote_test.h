@@ -181,20 +181,6 @@ static void handle() {
 static esp_err_t request(httpd_req_t *r);
 static void set_debug(bool on, int minutes);
 
-// Commands over the USB cable: "debug 15" or "debug 0"
-static void read_usb() {
-  static std::string line;
-  uint8_t b[32];
-  if (!usb_serial_jtag_is_driver_installed()) return;
-  for (int n; (n = usb_serial_jtag_read_bytes(b, sizeof(b), 0)) > 0;) {
-    for (int i = 0; i < n; i++) {
-      if (b[i] != '\n' && b[i] != '\r') { if (line.size() < 32) line += (char) b[i]; continue; }
-      if (line.rfind("debug ", 0) == 0) { int m = atoi(line.c_str() + 6); set_debug(m > 0, m); }
-      line.clear();
-    }
-  }
-}
-
 static void loop() {
   uint32_t now = esphome::millis();
   if (job.pending) { handle(); job.pending = false; xSemaphoreGive(done); return; }
@@ -202,7 +188,6 @@ static void loop() {
   if (server && (int32_t) (now - debug_ends) >= 0) set_debug(false, 0);
   rooms::debug_left = server ? std::max(1, (int) (debug_ends - now) / 1000) : 0;
   self_test::loop();
-  read_usb();
 }
 
 // ---------- Web server side, its own task: never touches LVGL ----------

@@ -1,5 +1,5 @@
 # Builds the ready-made firmware from this public source, so it cannot contain anybody's private data.
-# A tag like v0.6.0 creates a draft release with the files. It becomes public only when it is published by hand.
+# A tag like v0.7.0 creates a draft release with the files. It becomes public only when it is published by hand.
 name: Firmware
 on:
   push:
@@ -38,6 +38,7 @@ jobs:
           cp "$(dirname "$bin")/firmware.ota.bin" "dist/walldisplay-$VERSION-$BOARD-ota.bin"
           tools/collect_licenses.sh "$build" licenses
           (cd licenses && zip -qr ../dist/licenses.zip .)
+          cp docs/setup/index.html dist/walldisplay-usb-setup.html
           (cd dist && sha256sum * > SHA256SUMS && cat SHA256SUMS)
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -58,4 +59,4 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --draft --title "Firmware ${GITHUB_REF_NAME#v}" --notes "New display: install the factory file over USB, see docs. Source code: this tag. Neues Display: factory-Datei per USB aufspielen, siehe Anleitung."
+          gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --draft --title "Firmware ${GITHUB_REF_NAME#v}" --notes "New display: install the factory file over USB, then enter Wi-Fi and FHEM with a phone or over USB (walldisplay-usb-setup.html), see docs. Source code: this tag. Neues Display: factory-Datei per USB aufspielen, dann WLAN und FHEM mit dem Handy oder über USB (walldisplay-usb-setup.html) eintragen, siehe Anleitung."

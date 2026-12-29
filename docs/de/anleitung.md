@@ -44,23 +44,61 @@ Hat autocreate schon ein Gerät mit dieser Kennung angelegt, kann man es behalte
 1. Bei den [Releases](https://github.com/RaspiLED/fhem-walldisplay/releases) die Datei `walldisplay-…-factory.bin` für das eigene Board laden.
 2. Das Board per USB anschließen und in Chrome oder Edge [web.esphome.io](https://web.esphome.io) öffnen: **Connect**, den Anschluss wählen, **Install** und die Datei auswählen. Oder mit [esptool](https://docs.espressif.com/projects/esptool/) aufspielen:
    ```bash
-   esptool --chip esp32c6 write-flash 0x0 walldisplay-0.6.0-waveshare-esp32-c6-touch-lcd-1.47-factory.bin
+   esptool --chip esp32c6 write-flash 0x0 walldisplay-0.7.0-waveshare-esp32-c6-touch-lcd-1.47-factory.bin
    ```
-3. Das Display öffnet jetzt ein eigenes WLAN und zeigt dafür einen QR-Code, den Namen und ein zufälliges Passwort. Den QR-Code mit dem Handy scannen.
-4. Meist öffnet sich die Einrichtungsseite von selbst, sonst im Browser `http://192.168.4.1` eingeben. Meldet das Handy „kein Internet“, trotzdem verbunden bleiben.
-5. WLAN, Adresse von FHEM sowie MQTT-Benutzer und Passwort eintragen und speichern. Das Display startet neu und verbindet sich.
+3. Das Display zeigt jetzt die Einrichtung. WLAN und FHEM lassen sich auf zwei Wegen eintragen, beide speichern dasselbe:
+
+| Weg | Gut für | Man braucht |
+|---|---|---|
+| [A: mit dem Handy](#weg-a-mit-dem-handy) | die meisten, auch wenn das Display schon an der Wand hängt | ein Handy neben dem Display |
+| [B: über USB](#weg-b-über-usb) | ohne Handy oder aus der Ferne per SSH | einen Rechner, an dem das Display steckt |
+
+Eingetragen werden WLAN (2,4 GHz), die Adresse von FHEM, der Port des MQTT2_SERVER (vorgegeben ist 1883) sowie MQTT-Benutzer und Passwort.
+
+### Weg A: mit dem Handy
+
+1. Das Display öffnet ein eigenes WLAN und zeigt dafür einen QR-Code, den Namen und ein zufälliges Passwort. Den QR-Code mit dem Handy scannen.
+2. Meist öffnet sich die Einrichtungsseite von selbst, sonst im Browser `http://192.168.4.1` eingeben. Meldet das Handy „kein Internet“, trotzdem verbunden bleiben.
+3. WLAN und FHEM eintragen und speichern. Das Display startet neu und verbindet sich.
 
 ![Einrichtungsseite am Display](../images/setup.png)
 
-**Etwas ändern:** Die BOOT-Taste am Board 5 Sekunden halten und loslassen, dann öffnet sich die Einrichtung wieder. Gespeicherte Passwörter zeigt die Seite nicht an, leere Felder lassen sie unverändert. Dort lässt sich auch alles löschen, zum Beispiel vor dem Weitergeben.
+**Später etwas ändern:** Die BOOT-Taste am Board 5 Sekunden halten und loslassen, dann öffnet sich die Einrichtung wieder.
 
-**WLAN nicht erreicht:** Klappt nach dem Speichern zwei Minuten lang keine Verbindung, öffnet das Display die Einrichtung von selbst wieder. Es braucht ein WLAN mit 2,4 GHz.
+### Weg B: über USB
+
+Das geht jederzeit, auch ohne BOOT-Taste. Beim Verbinden startet das Display neu. Der USB-Anschluss kann immer nur von einem Programm benutzt werden, web.esphome.io also vorher schließen.
+
+**Im Browser (Chrome oder Edge am Rechner)**
+
+1. Beim Release die Datei `walldisplay-usb-setup.html` laden und mit Chrome oder Edge öffnen. Sie arbeitet ohne Internet, die Eingaben gehen nur über das Kabel zum Display.
+2. Auf „Mit dem Display verbinden“ klicken und den Anschluss wählen.
+3. Dieselben Felder wie auf dem Handy ausfüllen und speichern. Die Seite meldet danach, ob WLAN und FHEM verbunden sind.
+
+**Im Terminal (auch per SSH)**
+
+[`tools/usb_setup.py`](../../tools/usb_setup.py) braucht Python und pyserial (`pip install pyserial`, bei ESPHome und esptool schon dabei):
+
+```bash
+python3 tools/usb_setup.py            # fragt WLAN und FHEM ab
+python3 tools/usb_setup.py --all      # fragt alles ab, auch Gäste-WLAN, Zeitzone und MQTT-Kennung
+python3 tools/usb_setup.py --status   # zeigt, ob WLAN und FHEM verbunden sind
+python3 tools/usb_setup.py --erase    # löscht alle Einstellungen
+```
+
+Passwörter erscheinen beim Tippen nicht. Stecken mehrere Boards am Rechner, wählt `--port` das richtige aus. Unter Linux muss der Benutzer den Anschluss öffnen dürfen, meist über die Gruppe `dialout`.
+
+### Gut zu wissen
+
+**Gespeicherte Werte:** Beide Wege zeigen gespeicherte Passwörter nicht an, leere Felder lassen sie unverändert. Auf beiden Wegen lässt sich auch alles löschen, zum Beispiel vor dem Weitergeben.
+
+**WLAN nicht erreicht:** Klappt nach dem Speichern zwei Minuten lang keine Verbindung, öffnet das Display die Einrichtung von selbst wieder.
 
 **Neue Version:** Die neue `factory`-Datei genauso über USB aufspielen, die Einstellungen bleiben erhalten (die Option zum Löschen dabei nicht wählen). Bei esptool darf nicht `erase-flash` benutzt werden. Wer ein Passwort für Updates über WLAN eingetragen hat, kann mit ESPHome auch die `ota`-Datei nehmen.
 
-**Mehrere Displays:** Jedes braucht unter „Mehr“ eine eigene MQTT-Kennung und einen eigenen Anfang der Topics.
+**Mehrere Displays:** Jedes braucht eine eigene MQTT-Kennung und einen eigenen Anfang der Topics. Beides steht auf der Seite unter „Mehr“ und im Terminal bei `--all`.
 
-**Sicherheit:** Die Einrichtungsseite gibt es nur im eigenen WLAN des Displays, nie im Heimnetz. Die Zugangsdaten liegen unverschlüsselt im Speicher des Boards. Wer das Board in der Hand hat, kann sie auslesen.
+**Sicherheit:** Die Einrichtungsseite gibt es nur im eigenen WLAN des Displays, nie im Heimnetz. Über USB kann jeder die Einstellungen ändern, der an das Board herankommt. Die Zugangsdaten liegen unverschlüsselt im Speicher des Boards. Wer das Board in der Hand hat, kann sie auslesen.
 
 ### Selbst bauen
 

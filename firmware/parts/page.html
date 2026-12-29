@@ -33,9 +33,12 @@ add(b,'ota_pw',T('Passwort für Updates über WLAN, ab 8 Zeichen','Password for 
 add(b,'test_pw',T('Passwort für Bildschirmfotos, ab 16 Zeichen','Password for screenshots, from 16 characters'),V,{secret:1,hint:T('Leer: keine Bildschirmfotos. Der Selbsttest geht auch ohne.','Empty: no screenshots. The self test works without it.')});
 el('button',f,{type:'submit',textContent:T('Speichern und neu starten','Save and restart')});
 var r=el('button',f,{type:'button',className:'r',textContent:T('Alles löschen','Erase everything')});r.onclick=function(){if(confirm(T('Alle Einstellungen auf dem Display löschen?','Erase all settings on the display?')))send('/erase','')}}
-function send(u,b){msg.textContent='...';fetch(u,{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:b}).then(function(r){return r.text().then(function(t){[].forEach.call(document.querySelectorAll('.bad'),function(x){x.className=''});
+function send(u,b){msg.textContent='...';post(u,b).then(function(r){var t=r.text;[].forEach.call(document.querySelectorAll('.bad'),function(x){x.className=''});
 if(r.ok){msg.textContent=T('Gespeichert. Das Display startet neu und verbindet sich.','Saved. The display restarts and connects.');f.hidden=true}
-else{var e=document.getElementById(t);msg.textContent=T('Bitte das rot markierte Feld prüfen.','Please check the field marked in red.');if(e){e.className='bad';if(e.closest('details'))e.closest('details').open=true;e.focus()}}})}).catch(function(){msg.textContent=T('Keine Verbindung zum Display.','No connection to the display.')})}
+else{var e=document.getElementById(t);msg.textContent=T('Bitte das rot markierte Feld prüfen.','Please check the field marked in red.');if(e){e.className='bad';if(e.closest('details'))e.closest('details').open=true;e.focus()}}}).catch(function(){msg.textContent=T('Keine Verbindung zum Display.','No connection to the display.')})}
 f.onsubmit=function(e){e.preventDefault();send('/save',new URLSearchParams(new FormData(f)).toString())};
+/*io*/
+function post(u,b){return fetch(u,{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:b}).then(function(r){return r.text().then(function(t){return{ok:r.ok,text:t}})})}
 fetch('/values').then(function(r){return r.json()}).then(function(j){build(j.values,j.networks)}).catch(function(){msg.textContent=T('Bitte die Seite neu laden.','Please reload the page.')});
+/*io end*/
 </script></body></html>
