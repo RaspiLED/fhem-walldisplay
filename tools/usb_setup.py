@@ -189,7 +189,8 @@ def main():
             sys.exit(t("Speichern fehlgeschlagen, bitte noch einmal versuchen: ", "Saving failed, please try again: ") + (r or t("keine Antwort", "no answer")))
     global saved
     saved = True
-    print(t("Gespeichert, das Display startet neu und verbindet sich ...", "Saved, the display restarts and connects ..."))
+    print(t("Gespeichert, das Display startet neu und verbindet sich. Das dauert meist 10 Sekunden, bei falschem WLAN-Passwort gut 2 Minuten ...",
+            "Saved, the display restarts and connects. This usually takes 10 seconds, with a wrong Wi-Fi password a bit over 2 minutes ..."))
     time.sleep(4)
     # The display opens the setup again if it does not reach the Wi-Fi within two minutes
     j = d.values(150, lambda j: j["setup"] or j["wifi"])
