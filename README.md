@@ -73,6 +73,7 @@ Your own data belongs in `firmware/secrets.yaml` and `firmware/<name>-house.yaml
 
 - FHEM module: GNU GPL version 2 or later ([text](LICENSES/GPL-2.0.txt))
 - Firmware: GNU GPL version 3 or later ([text](LICENSES/GPL-3.0.txt)), because the C++ part of ESPHome uses this license
+- FHEM logo (`firmware/images/fhem-logo.svg`): GNU GPL version 2 ([text](LICENSES/GPL-2.0.txt)), Copyright Rudolf Koenig and the FHEM project, slightly adapted from the [FHEM source](https://svn.fhem.de/)
 - Touch driver `axs5106l` and the start sequence of the display: MIT, from [Jogyjo](https://github.com/Jogyjo/esphome-waveshare-esp32-c6-touch-lcd-1.47) ([text](LICENSES/MIT-Jogyjo.txt)), based on [Monitor-Buddy](https://github.com/IdefixRC/Monitor-Buddy) by IdefixRC ([text](LICENSES/MIT-Monitor-Buddy.txt))
 - The ready-made firmware contains more free software and fonts, their licenses are in `licenses.zip` of every release
 - Everything else: GNU GPL version 2 or later

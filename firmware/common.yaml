@@ -22,7 +22,7 @@ esphome:
           rooms::build(id(tiles), id(t_home), id(t_room), id(t_list), id(t_watch), id(t_status),
                        rooms::Fonts{id(font_title)->get_lv_font(), id(font_clock)->get_lv_font(), id(font_big)->get_lv_font(), id(font_weather)->get_lv_font(),
                                     id(font_small)->get_lv_font(), id(font_clock_large)->get_lv_font(), id(font_symbols)->get_lv_font(),
-                                    settings::v[settings::SOURCE].c_str()},
+                                    id(logo)->get_lv_image_dsc(), settings::v[settings::SOURCE].c_str()},
                        id(mqttc), settings::v[settings::HOME],
                        []() { guest::shown = "-"; id(show_guest).execute(); });
           remote_test::setup(id(t_home));
@@ -104,7 +104,7 @@ script:
       - lambda: |-
           auto t = id(clock_time).now();
           guest::update(settings::v[settings::GUEST_PW], t.is_valid() ? t.timestamp : 0, atoi(settings::v[settings::GUEST_MIN].c_str()));
-          if (guest::changed) rooms::set_guest(guest::now.state != guest::NONE);
+          if (guest::changed) rooms::set_guest(guest::now.state != guest::NONE, guest::now.state == guest::WAIT);
       - if:
           condition:
             lambda: 'return guest::changed && guest::now.state == guest::VALID;'
@@ -127,6 +127,10 @@ script:
                   lambda: 'return guest::now.state == guest::NONE;'
                 then: [{lvgl.widget.hide: guest_paper}]
                 else: [{lvgl.widget.show: guest_paper}]
+
+# Shown while there is nothing to show yet. License of the picture: images/fhem-logo.svg
+image:
+  - {file: images/fhem-logo.svg, id: logo, resize: 124x124, type: RGB565, transparency: alpha_channel}
 
 font:
   - file: "gfonts://Roboto"

@@ -66,10 +66,10 @@ static lv_obj_t *list_title, *list_b[N_LIST], *list_t[N_LIST], *tiles_;
 static int list_target[N_LIST], list_floor = -1, list_page = 0, tile = 0;
 // Home page without guest Wi-Fi: one line per kind of device, below them doors, gates and power
 struct HomeLine { lv_obj_t *icon, *label; };
-struct HomePage { HomeLine line[7]; lv_obj_t *wait; };
+struct HomePage { HomeLine line[7]; lv_obj_t *wait, *logo; };
 static const int N_HOME = 7;
 static HomePage house;
-static bool guest_on = false, got_state = false;   // got_state: at least one room has reported since the connection
+static bool guest_on = false, guest_waits = false, got_state = false;   // got_state: at least one room has reported since the connection
 struct StatusPage { lv_obj_t *title, *clock, *date, *icon, *temp, *source, *ip, *wifi, *mqtt, *home, *version, *plan; };
 
 // Pages in order: home (clock, weather, guest QR code), list of rooms, read-only page, technical status.
@@ -85,7 +85,7 @@ static int64_t now_ts = 0;   // Unix time, 0 while the clock is not set
 static esphome::mqtt::MQTTClientComponent *mqtt_;
 static std::function<void()> language_changed;
 
-struct Fonts { const lv_font_t *title, *clock, *big, *icons, *small, *clock_large, *symbols; const char *source = ""; };   // source: credit for the weather data
+struct Fonts { const lv_font_t *title, *clock, *big, *icons, *small, *clock_large, *symbols; const lv_image_dsc_t *logo; const char *source = ""; };   // source: credit for the weather data
 
 static Fonts fonts;
 // Test mode, see remote_test.h: commands are only noted, never sent
@@ -453,9 +453,10 @@ static void paint_house() {
     set_text(h.label, l[i].text); set_color(h.label, l[i].color);
   }
   visible(house.wait, !guest_on && l.empty());
+  visible(house.logo, guest_on ? guest_waits : l.empty());   // also in the place of the QR code until the time is known
   set_text(house.wait, plan.rooms.empty() ? text(T_WAIT_PLAN) : got_state ? text(T_NO_VALUES) : std::string(text(T_WAIT_FOR)) + " " + home_name);
 }
-static void set_guest(bool on) { guest_on = on; paint_house(); }
+static void set_guest(bool on, bool waits) { guest_on = on; guest_waits = waits; paint_house(); }
 
 static void paint_weather() {
   const char *i = icon_of(weather); bool icon = *i != 0;
@@ -893,6 +894,7 @@ static void build(lv_obj_t *tiles, lv_obj_t *t_home, lv_obj_t *t_room, lv_obj_t 
   status.source = label_at(t_home, f.small, LV_ALIGN_TOP_MID, 0, 110);
   set_text(status.source, f.source); set_color(status.source, 0xA0A0A0);
   for (auto &h : house.line) { h.icon = label(t_home, "", f.symbols); h.label = label(t_home, "", nullptr); }
+  house.logo = lv_image_create(t_home); lv_image_set_src(house.logo, f.logo); lv_obj_align(house.logo, LV_ALIGN_TOP_MID, 0, 138);
   house.wait = label_at(t_home, nullptr, LV_ALIGN_TOP_MID, 0, 274); set_color(house.wait, 0xA0A0A0);
   lv_obj_t **rows[] = {&status.ip, &status.wifi, &status.mqtt, &status.home, &status.version, &status.plan};
   for (int i = 0; i < 6; i++) *rows[i] = label_at(t_status, nullptr, LV_ALIGN_TOP_LEFT, 10, 58 + i * 26);
