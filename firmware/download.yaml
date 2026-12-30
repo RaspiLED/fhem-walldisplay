@@ -1,6 +1,7 @@
 # The ready-made firmware for download: contains no data of any house, everything is entered on the setup page.
 # To build your own firmware with your own values, use example-house.yaml instead.
 substitutions:
+  board: waveshare-esp32-c6-touch-lcd-1.47   # a file in boards, or on the command line: esphome -s board az-touch-esp32 compile download.yaml
   device_name: wall-display
   friendly_name: Wall Display
   wifi_ssid: ""
@@ -24,7 +25,7 @@ substitutions:
 
 packages:
   common: !include common.yaml
-  board: !include boards/waveshare-esp32-c6-touch-lcd-1.47.yaml
+  board: !include boards/${board}.yaml
 
 esphome:
   name_add_mac_suffix: true

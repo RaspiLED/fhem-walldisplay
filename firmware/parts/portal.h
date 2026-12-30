@@ -228,7 +228,7 @@ static void task(void *) {
 
 // ---------- Main loop side ----------
 static void draw() {
-  screen = rooms::box(lv_layer_top(), 0, 0, 172, 320);
+  screen = rooms::box(lv_layer_top(), 0, 0, lv_pct(100), lv_pct(100));
   lv_obj_set_style_bg_color(screen, lv_color_white(), 0); lv_obj_set_style_bg_opa(screen, LV_OPA_COVER, 0);
   lv_obj_add_flag(screen, LV_OBJ_FLAG_CLICKABLE);   // nothing below reacts to touches
   auto line = [](int y, const lv_font_t *f, const std::string &t) {

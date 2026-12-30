@@ -7,7 +7,7 @@
 //   debug <minutes>            test access on, 0 = off
 // Answers to "setup" start with "@@SETUP ". Used by tools/usb_setup.py and docs/setup/index.html
 #include <algorithm>
-#include <driver/usb_serial_jtag.h>
+#include "esphome/components/logger/logger.h"
 #include "portal.h"
 #ifdef USE_REMOTE_TEST
 #include "remote_test.h"
@@ -18,7 +18,7 @@ namespace usb {
 static void answer(const std::string &text) {
   std::string t = "\n@@SETUP " + text + "\n";
   for (size_t at = 0; at < t.size();) {
-    int n = usb_serial_jtag_write_bytes(t.data() + at, std::min<size_t>(64, t.size() - at), pdMS_TO_TICKS(50));
+    int n = esphome::logger::global_logger->console_write((const uint8_t *) t.data() + at, std::min<size_t>(64, t.size() - at));
     if (n <= 0) return;   // nobody is reading
     at += n;
   }
@@ -53,15 +53,11 @@ static void command(const std::string &line) {
 static void loop() {
   static std::string line;
   static bool too_long = false;
-  uint8_t b[64];
-  if (!usb_serial_jtag_is_driver_installed()) return;
-  for (int n; (n = usb_serial_jtag_read_bytes(b, sizeof(b), 0)) > 0;) {
-    for (int i = 0; i < n; i++) {
-      if (b[i] != '\n' && b[i] != '\r') { if (line.size() < 6100) line += (char) b[i]; else too_long = true; continue; }
-      if (!too_long && !line.empty()) command(line);
-      std::fill(line.begin(), line.end(), 0);   // may hold passwords
-      line.clear(); line.shrink_to_fit(); too_long = false;
-    }
+  for (uint8_t c; esphome::logger::global_logger->console_read(c);) {
+    if (c != '\n' && c != '\r') { if (line.size() < 6100) line += (char) c; else too_long = true; continue; }
+    if (!too_long && !line.empty()) command(line);
+    std::fill(line.begin(), line.end(), 0);   // may hold passwords
+    line.clear(); line.shrink_to_fit(); too_long = false;
   }
 }
 

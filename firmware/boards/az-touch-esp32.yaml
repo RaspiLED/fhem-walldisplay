@@ -1,0 +1,76 @@
+# AZ-Touch / ArduiTouch wall housing (AZ-Delivery, 2.4 or 2.8 inch) with an ESP32 DevKitC: ILI9341 display 240 x 320, XPT2046 touch, 4 MB flash
+# The pages are 172 pixels wide and stand in the middle of the display.
+# Not tested on a real board yet.
+esp32:
+  variant: esp32
+  board: esp32dev
+  flash_size: 4MB
+  framework:
+    type: esp-idf
+
+binary_sensor:
+  - platform: gpio
+    id: boot_key
+    pin: {number: GPIO0, inverted: true, mode: {input: true, pullup: true}, ignore_strapping_warning: true}
+    filters: [{delayed_on: 20ms}]
+    on_press:
+      - logger.log: "BOOT key"
+      - script.execute: {id: turn_page, by: 1}
+    on_click:   # hold for 5 seconds, then let go: setup page
+      - min_length: 5s
+        max_length: 60s
+        then:
+          - script.execute: enter_setup
+
+spi:
+  clk_pin: GPIO18
+  mosi_pin: GPIO23
+  miso_pin: GPIO19
+
+touchscreen:
+  - platform: xpt2046
+    id: touch
+    display: lcd
+    cs_pin: GPIO14
+    # No interrupt pin: it is GPIO2 on the older boards and GPIO27 on the MOD version. Without it both work
+    update_interval: 50ms
+    threshold: 400
+    calibration: {x_min: 280, x_max: 3860, y_min: 340, y_max: 3860}
+    transform:
+      mirror_x: true
+      mirror_y: false
+      swap_xy: false
+    on_touch:   # the raw values show what to change if touches arrive in the wrong place
+      - lambda: 'ESP_LOGI("touch", "Touch at %d, %d (raw %d, %d)", touch.x, touch.y, touch.x_raw, touch.y_raw);'
+
+output:
+  - platform: ledc
+    pin: {number: GPIO15, ignore_strapping_warning: true}
+    id: backlight_pwm
+    inverted: true
+  # Buzzer: never used, but a high level would draw a lot of current
+  - platform: gpio
+    pin: GPIO21
+    id: buzzer
+
+light:
+  - platform: monochromatic
+    output: backlight_pwm
+    name: Backlight
+    id: backlight
+    restore_mode: ALWAYS_ON
+
+display:
+  - platform: mipi_spi
+    id: lcd
+    model: ILI9341
+    cs_pin: {number: GPIO5, ignore_strapping_warning: true}
+    dc_pin: GPIO4
+    reset_pin: GPIO22
+    data_rate: 20MHz
+    auto_clear_enabled: false
+    update_interval: never
+    invert_colors: false
+
+lvgl:
+  buffer_size: 12%   # no PSRAM

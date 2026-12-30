@@ -1,0 +1,28 @@
+# AZ-Touch with an ESP32
+
+[Deutsch](az-touch-esp32.de.md) · [Manufacturer's page](https://www.hwhardsoft.de/english/projects/arduitouch-esp/)
+
+**Not tested on a real board yet.** The firmware starts in an emulator, which knows neither display, touch nor Wi-Fi. Reports are welcome.
+
+Wall housing from AZ-Delivery, formerly ArduiTouch, with an ESP32 DevKitC plugged in. The same housing with an ESP8266 (D1 mini) does not work.
+
+| Part | Details |
+|---|---|
+| Chip | ESP32, 4 MB flash, Wi-Fi 2.4 GHz. PSRAM is not needed |
+| Display | 2.4 or 2.8 inch, 240 x 320, ILI9341 over SPI. The pages are 172 pixels wide and stand in the middle |
+| Touch | XPT2046, resistive, on the same SPI |
+
+| Function | GPIO |
+|---|---|
+| SPI clock / MOSI / MISO | 18 / 23 / 19 |
+| Display CS / DC / reset | 5 / 4 / 22 |
+| Backlight (inverted) | 15 |
+| Touch CS | 14 |
+| Touch interrupt (not used by the firmware) | 2 on older boards, 27 on the MOD version |
+| Buzzer (not used, kept off) | 21 |
+| BOOT key on the DevKitC (turns the page, hold for 5 seconds to open the setup) | 0 |
+
+**Notes**
+
+- Install the firmware over the USB port of the DevKitC.
+- If touches arrive in the wrong place, the log over USB shows position and raw values of every touch. They belong into `calibration` and `transform` in `firmware/boards/az-touch-esp32.yaml`.

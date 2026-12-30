@@ -109,6 +109,8 @@ static int height(Type t) { return t == CLIMATE ? 206 : is_readonly(t) ? 36 : is
 static void visible(lv_obj_t *o, bool yes) {
   if (yes) lv_obj_remove_flag(o, LV_OBJ_FLAG_HIDDEN); else lv_obj_add_flag(o, LV_OBJ_FLAG_HIDDEN);
 }
+// Left edge of the pages, 0 on a display that is just as wide
+static int left() { return (lv_display_get_horizontal_resolution(nullptr) - 172) / 2; }
 static void set_text(lv_obj_t *o, const std::string &t) { lv_label_set_text(o, t.c_str()); }
 static void set_color(lv_obj_t *o, uint32_t c) { lv_obj_set_style_text_color(o, lv_color_hex(c), 0); }
 static void set_bg(lv_obj_t *o, uint32_t c) { lv_obj_set_style_bg_color(o, lv_color_hex(c), 0); }

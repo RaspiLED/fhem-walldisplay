@@ -55,6 +55,9 @@ def t(de, en):
     return de if GERMAN else en
 
 
+USB = (0x303A, 0x10C4, 0x1A86, 0x0403)   # Espressif itself, or the USB chip on the board: CP210x, CH340, FTDI
+
+
 class Display:
     def __init__(self, port):
         self.wanted, self.port = port, None
@@ -63,7 +66,7 @@ class Display:
     def open(self):
         end = time.time() + 10
         while True:
-            names = [self.wanted] if self.wanted else [p.device for p in list_ports.comports() if p.vid == 0x303A]
+            names = [self.wanted] if self.wanted else [p.device for p in list_ports.comports() if p.vid in USB]
             if len(names) > 1:
                 sys.exit(t("Mehrere Boards gefunden, bitte mit --port eines wählen: ", "Several boards found, choose one with --port: ") + ", ".join(names))
             try:

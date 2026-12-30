@@ -58,7 +58,7 @@ await sleep(5000);var j=await values(45,function(j){return j.setup||j.wifi&&j.mq
 msg.textContent=!j?T('Keine Antwort nach dem Neustart. Was am Display steht, gilt.','No answer after the restart. Please look at the display.'):j.setup?T('WLAN nicht erreicht. Bitte Name und Passwort prüfen und neu verbinden.','Wi-Fi not reached. Please check name and password and connect again.')
 :T('Mit dem WLAN verbunden, Adresse ','Connected to Wi-Fi, address ')+j.ip+'. '+(j.mqtt?T('MQTT ist mit FHEM verbunden. Fertig.','MQTT is connected to FHEM. Done.'):T('MQTT ist noch nicht mit FHEM verbunden. Bitte Adresse, Port, Benutzer und Passwort prüfen.','MQTT is not connected to FHEM yet. Please check address, port, user and password.'))}
 var seen=0;
-go.onclick=async function(){try{port=await navigator.serial.requestPort({filters:[{usbVendorId:0x303a}]})}catch(e){return}
+go.onclick=async function(){try{port=await navigator.serial.requestPort({filters:[{usbVendorId:0x303a},{usbVendorId:0x10c4},{usbVendorId:0x1a86},{usbVendorId:0x0403}]})}catch(e){return}
 go.disabled=true;msg.textContent=T('Verbinde ...','Connecting ...');
 try{await open()}catch(e){msg.textContent=T('Der Anschluss ist belegt. Bitte andere Programme schließen, die ihn benutzen.','The port is in use. Please close other programs that use it.');go.disabled=false;return}
 var j=await values(12,function(j){return j.ready});

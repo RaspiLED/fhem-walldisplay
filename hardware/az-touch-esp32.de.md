@@ -1,0 +1,28 @@
+# AZ-Touch mit ESP32
+
+[English](az-touch-esp32.md) · [Seite des Herstellers](https://www.hwhardsoft.de/deutsch/projekte/arduitouch-esp/)
+
+**Noch nicht auf einem echten Gerät getestet.** Die Firmware startet in einem Emulator, der weder Display noch Touch noch WLAN kennt. Rückmeldungen sind willkommen.
+
+Wandgehäuse von AZ-Delivery, früher ArduiTouch, mit eingestecktem ESP32 DevKitC. Dasselbe Gehäuse mit ESP8266 (D1 mini) geht nicht.
+
+| Teil | Angaben |
+|---|---|
+| Chip | ESP32, 4 MB Flash, WLAN 2,4 GHz. PSRAM ist nicht nötig |
+| Display | 2,4 oder 2,8 Zoll, 240 x 320, ILI9341 über SPI. Die Seiten sind 172 Pixel breit und stehen in der Mitte |
+| Touch | XPT2046, druckempfindlich, am selben SPI |
+
+| Funktion | GPIO |
+|---|---|
+| SPI Takt / MOSI / MISO | 18 / 23 / 19 |
+| Display CS / DC / Reset | 5 / 4 / 22 |
+| Beleuchtung (invertiert) | 15 |
+| Touch CS | 14 |
+| Touch Interrupt (nutzt die Firmware nicht) | 2 bei älteren Platinen, 27 bei der MOD-Version |
+| Summer (unbenutzt, bleibt aus) | 21 |
+| BOOT-Taste auf dem DevKitC (blättert weiter, 5 Sekunden halten öffnet die Einrichtung) | 0 |
+
+**Hinweise**
+
+- Die Firmware über den USB-Anschluss des DevKitC aufspielen.
+- Kommen Berührungen an der falschen Stelle an, zeigt das Protokoll über USB Position und Rohwerte jeder Berührung. Sie gehören in `calibration` und `transform` in `firmware/boards/az-touch-esp32.yaml`.
