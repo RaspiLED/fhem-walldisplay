@@ -1,5 +1,7 @@
 # AZ-Touch with an ESP32
 
+![Pages with an example house (emulator)](../docs/images/size-240x320.png)
+
 [Deutsch](az-touch-esp32.de.md) · [Manufacturer's page](https://www.hwhardsoft.de/english/projects/arduitouch-esp/)
 
 **Not tested on a real board yet.** The firmware starts in an emulator, which knows neither display, touch nor Wi-Fi. Reports are welcome.
@@ -9,7 +11,7 @@ Wall housing from AZ-Delivery, formerly ArduiTouch, with an ESP32 DevKitC plugge
 | Part | Details |
 |---|---|
 | Chip | ESP32, 4 MB flash, Wi-Fi 2.4 GHz. PSRAM is not needed |
-| Display | 2.4 or 2.8 inch, 240 x 320, ILI9341 over SPI. The pages are 172 pixels wide and stand in the middle |
+| Display | 2.4 or 2.8 inch, 240 x 320, ILI9341 over SPI. The pages fill the display |
 | Touch | XPT2046, resistive, on the same SPI |
 
 | Function | GPIO |

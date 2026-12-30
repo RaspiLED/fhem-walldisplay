@@ -56,7 +56,22 @@ static Plan plan, incoming;
 static uint32_t incoming_since = 0; static int attempts = 0;
 
 struct Slot { lv_obj_t *box, *label, *b[3], *s[3], *wide, *wide_t, *value; int e; };
-static const int N_SLOTS = 6, N_LIST = 6, TOP = 56, MAX_H = 206, MAX_H_SINGLE = 258, GAP = 8;
+// Sizes: the pages were drawn for 172 x 320 pixels. A larger display gives wider keys and more lines by itself.
+// Texts, keys and gaps grow with zoom, which the board file sets, because the fonts are made when building. Not before the display exists.
+static float zoom = 1;
+static int px(int n) { return lroundf(n * zoom); }
+static int width() { return lv_display_get_horizontal_resolution(nullptr); }
+static int height() { return lv_display_get_vertical_resolution(nullptr); }
+static int margin() { return px(13); }
+static int content() { return width() - 2 * margin(); }   // width of keys and lines
+static int gap() { return px(8); }
+static int page_top() { return px(56); }
+static int room_single() { return height() - page_top() - px(6); }    // height for the elements of a room
+static int room_paged() { return height() - page_top() - px(58); }    // the same with the key at the bottom
+static const int N_SLOTS = 12, N_LIST = 12, N_HOME = 12;              // at most, how many fit:
+static int n_slots() { return std::clamp((room_single() + gap()) / (px(36) + gap()), 1, N_SLOTS); }
+static int n_list() { return std::clamp((height() - px(53)) / px(43), 3, N_LIST); }
+static int n_home() { return std::clamp((height() - px(138)) / px(26), 1, N_HOME); }
 static const int BACK = -1, MORE = -2;
 struct View { lv_obj_t *title, *foot, *foot_t; Slot slot[N_SLOTS]; int room = 0, page = 0; };
 static View view, watch;   // room page and read-only page
@@ -66,8 +81,7 @@ static lv_obj_t *list_title, *list_b[N_LIST], *list_t[N_LIST], *tiles_;
 static int list_target[N_LIST], list_floor = -1, list_page = 0, tile = 0;
 // Home page without guest Wi-Fi: one line per kind of device, below them doors, gates and power
 struct HomeLine { lv_obj_t *icon, *label; };
-struct HomePage { HomeLine line[7]; lv_obj_t *wait, *logo; };
-static const int N_HOME = 7;
+struct HomePage { HomeLine line[N_HOME]; lv_obj_t *wait, *logo; };
 static HomePage house;
 static bool guest_on = false, guest_waits = false, got_state = false;   // got_state: at least one room has reported since the connection
 struct StatusPage { lv_obj_t *title, *clock, *date, *icon, *temp, *source, *ip, *wifi, *mqtt, *home, *version, *plan; };
@@ -85,7 +99,7 @@ static int64_t now_ts = 0;   // Unix time, 0 while the clock is not set
 static esphome::mqtt::MQTTClientComponent *mqtt_;
 static std::function<void()> language_changed;
 
-struct Fonts { const lv_font_t *title, *clock, *big, *icons, *small, *clock_large, *symbols; const lv_image_dsc_t *logo; const char *source = ""; };   // source: credit for the weather data
+struct Fonts { const lv_font_t *title, *clock, *big, *icons, *small, *clock_large, *symbols, *keys; const lv_image_dsc_t *logo; const char *source = ""; };   // source: credit for the weather data
 
 static Fonts fonts;
 // Test mode, see remote_test.h: commands are only noted, never sent
@@ -104,14 +118,11 @@ static bool is_shutter(Type t) { return t == SHUTTER || t == SHUTTER_EST; }
 static bool is_wide(Type t) { return t == SWITCH || t == GUARDED; }
 static bool is_readonly(Type t) { return t >= CONTACT; }
 static int kind(Type t) { return t == CLIMATE ? 1 : is_shutter(t) ? 2 : 0; }
-static int height(Type t) { return t == CLIMATE ? 206 : is_readonly(t) ? 36 : is_wide(t) ? 42 : 72; }
+static int height(Type t) { return px(t == CLIMATE ? 206 : is_readonly(t) ? 36 : is_wide(t) ? 42 : 72); }
 
 static void visible(lv_obj_t *o, bool yes) {
   if (yes) lv_obj_remove_flag(o, LV_OBJ_FLAG_HIDDEN); else lv_obj_add_flag(o, LV_OBJ_FLAG_HIDDEN);
 }
-// Left and top edge of the pages, 0 on a display that is just as large
-static int left() { return (lv_display_get_horizontal_resolution(nullptr) - 172) / 2; }
-static int top() { return (lv_display_get_vertical_resolution(nullptr) - 320) / 2; }
 static void set_text(lv_obj_t *o, const std::string &t) { lv_label_set_text(o, t.c_str()); }
 static void set_color(lv_obj_t *o, uint32_t c) { lv_obj_set_style_text_color(o, lv_color_hex(c), 0); }
 static void set_bg(lv_obj_t *o, uint32_t c) { lv_obj_set_style_bg_color(o, lv_color_hex(c), 0); }
@@ -148,17 +159,17 @@ static int layout(int room, int page, int *out, int *n, int *page_kind) {
   int total = 0, count = 0, first = -1; bool mixed = false;
   for (int e = 0; e < n_elements(); e++) {
     if (el(e).room != room) continue;
-    total += (count ? GAP : 0) + height(el(e).type); count++;
+    total += (count ? gap() : 0) + height(el(e).type); count++;
     if (first < 0) first = kind(el(e).type); else if (kind(el(e).type) != first) mixed = true;
   }
-  int limit = !mixed && total <= MAX_H_SINGLE && count <= N_SLOTS && first != 1 ? MAX_H_SINGLE : MAX_H;
+  int limit = !mixed && total <= room_single() && count <= n_slots() && first != 1 ? room_single() : room_paged();
   int p = 0, h = 0, in_page = 0, before = -1; *n = 0; *page_kind = 0;
   for (int e = 0; e < n_elements(); e++) {
     if (el(e).room != room) continue;
     int he = height(el(e).type), k = kind(el(e).type);
-    if (before >= 0 && (h + GAP + he > limit || k != before || in_page >= N_SLOTS)) { p++; h = 0; in_page = 0; }
-    h += (h ? GAP : 0) + he; before = k; in_page++;
-    if (p == page && *n < N_SLOTS) { out[(*n)++] = e; *page_kind = k; }
+    if (before >= 0 && (h + gap() + he > limit || k != before || in_page >= n_slots())) { p++; h = 0; in_page = 0; }
+    h += (h ? gap() : 0) + he; before = k; in_page++;
+    if (p == page && *n < n_slots()) { out[(*n)++] = e; *page_kind = k; }
   }
   return p + 1;
 }
@@ -179,7 +190,7 @@ static std::string state_text(const Element &x) {
   return t + text(T_ON);
 }
 
-static std::string shown(const Element &x) { return fit(x.name.get(), state_text(x), is_wide(x.type) ? 138 : 146); }
+static std::string shown(const Element &x) { return fit(x.name.get(), state_text(x), content() - (is_wide(x.type) ? px(8) : 0)); }
 
 static void paint_readonly(Slot &s, const Element &x) {
   std::string v = "?"; uint32_t c = 0xFFFFFF;
@@ -243,15 +254,15 @@ static void show(View &v) {
   int list[N_SLOTS], n = 0, k = 0, pages = 1;
   if (!empty) pages = layout(v.room, v.page, list, &n, &k);
   set_text(v.title, empty ? (main ? waiting() : text(T_NO_VALUES)) : main ? plan.rooms[v.room].name.get() : text(T_MONITOR));
-  int y = TOP; bool panel = false;
-  for (int i = 0; i < N_SLOTS; i++) {
+  int y = page_top(); bool panel = false;
+  for (int i = 0; i < n_slots(); i++) {
     Slot &s = v.slot[i];
     s.e = i < n ? list[i] : -1;
     if (s.e >= 0 && el(s.e).type == CLIMATE) { climate.e = s.e; panel = true; s.e = -1; }
     visible(s.box, s.e >= 0);
     if (s.e < 0) continue;
     Type t = el(s.e).type; int h = height(t);
-    lv_obj_set_y(s.box, y); lv_obj_set_height(s.box, h); y += h + GAP;
+    lv_obj_set_y(s.box, y); lv_obj_set_height(s.box, h); y += h + gap();
     visible(s.label, !is_wide(t)); visible(s.value, is_readonly(t));
     if (main) {
       visible(s.wide, is_wide(t));
@@ -277,7 +288,7 @@ static void show_list() {
   std::vector<int> l;
   if (list_floor < 0) for (int f = 0; f < (int) plan.floors.size(); f++) l.push_back(f);
   else for (int r = 0; r < (int) plan.rooms.size(); r++) if (plan.rooms[r].floor == list_floor) l.push_back(r);
-  int room_for = N_LIST - (list_floor >= 0 ? 1 : 0), n = 0;
+  int room_for = n_list() - (list_floor >= 0 ? 1 : 0), n = 0;
   bool more = (int) l.size() > room_for;
   if (more) room_for--;
   if (list_page * room_for >= (int) l.size()) list_page = 0;
@@ -288,7 +299,7 @@ static void show_list() {
   if (more) { lv_label_set_text(list_t[n], text(T_MORE)); list_target[n++] = MORE; }
   if (list_floor >= 0) { lv_label_set_text(list_t[n], text(T_BACK)); list_target[n++] = BACK; }
   lv_label_set_text(list_title, list_floor < 0 ? text(T_ROOMS) : plan.floors[list_floor].name.get());
-  for (int i = 0; i < N_LIST; i++) visible(list_b[i], i < n);
+  for (int i = 0; i < n_list(); i++) visible(list_b[i], i < n);
 }
 static void choose_floor(int f) { list_floor = f; list_page = 0; show_list(); }
 
@@ -393,7 +404,7 @@ struct HouseLine { const char *icon; std::string text; uint32_t color; bool acti
 static bool stale(const Element &x) { return x.max_age > 0 && now_ts > 0 && x.st.ts > 0 && now_ts - x.st.ts > x.max_age; }
 
 static std::vector<HouseLine> house_lines() {
-  static const int WIDTH = 134;
+  const int WIDTH = width() - px(38), lines = n_home();
   enum { LAMPS, DEVICES, SHUTTERS, CLIMATES, GROUPS };
   static const char *const ICON[GROUPS] = {"\uE0F0", "\uE63C", "\uEC12", "\uE1FF"};
   static const Text NONE_T[GROUPS] = {T_LIGHTS_OFF, T_DEVICES_OFF, T_SHUTTERS_CLOSED, T_CLIMATE_OFF},
@@ -432,9 +443,9 @@ static std::vector<HouseLine> house_lines() {
     out.push_back({ICON[g], t, open ? 0x808080u : 0xFFFFFFu, on[g] > 0, 0});
   }
   // If not everything fits, open doors and gates come first
-  if (out.size() + single.size() > N_HOME)
+  if ((int) (out.size() + single.size()) > lines)
     std::stable_sort(single.begin(), single.end(), [](const HouseLine &a, const HouseLine &b) { return a.order < b.order; });
-  for (auto &l : single) if (out.size() < N_HOME) out.push_back(l);
+  for (auto &l : single) if ((int) out.size() < lines) out.push_back(l);
   return out;
 }
 
@@ -442,18 +453,18 @@ static void paint_house() {
   // Without weather the clock gets its place. With guest Wi-Fi everything stays where it is.
   bool large = !guest_on && !*icon_of(weather) && std::isnan(outdoor);
   lv_obj_set_style_text_font(status.clock, large ? fonts.clock_large : fonts.clock, 0);
-  lv_obj_align(status.clock, LV_ALIGN_TOP_MID, 0, large ? 40 : 5);
-  lv_obj_align(status.date, LV_ALIGN_TOP_MID, 0, large ? 106 : 47);
+  lv_obj_align(status.clock, LV_ALIGN_TOP_MID, 0, px(large ? 40 : 5));
+  lv_obj_align(status.date, LV_ALIGN_TOP_MID, 0, px(large ? 106 : 47));
   visible(status.source, !large);
   std::vector<HouseLine> l;
   if (!guest_on && got_state) l = house_lines();
-  for (int i = 0; i < N_HOME; i++) {
+  for (int i = 0; i < n_home(); i++) {
     bool used = i < (int) l.size();
     auto &h = house.line[i];
     visible(h.icon, used); visible(h.label, used);
     if (!used) continue;
-    int y = (large ? 138 : 130) + i * 26;
-    lv_obj_set_pos(h.icon, 8, y); lv_obj_set_pos(h.label, 34, y);
+    int y = px(large ? 138 : 130) + i * px(26);
+    lv_obj_set_pos(h.icon, px(8), y); lv_obj_set_pos(h.label, px(34), y);
     lv_label_set_text(h.icon, l[i].icon); set_color(h.icon, l[i].active ? 0xFFC04D : 0x808080);
     set_text(h.label, l[i].text); set_color(h.label, l[i].color);
   }
@@ -467,7 +478,7 @@ static void paint_weather() {
   const char *i = icon_of(weather); bool icon = *i != 0;
   visible(status.icon, icon);
   if (icon) lv_label_set_text(status.icon, i);
-  lv_obj_align(status.temp, LV_ALIGN_TOP_MID, icon ? 30 : 0, 68);
+  lv_obj_align(status.temp, LV_ALIGN_TOP_MID, icon ? px(30) : 0, px(68));
   set_text(status.temp, std::isnan(outdoor) ? "" : number(outdoor, 1) + "°");
   paint_house();
 }
@@ -855,55 +866,65 @@ static lv_obj_t *key(lv_obj_t *parent, int x, int y, int w, int h, uint32_t colo
 }
 
 static void build_view(View &v, lv_obj_t *parent, const Fonts &f, bool main) {
-  const lv_font_t *sym = &lv_font_montserrat_20;
-  v.title = label_at(parent, f.title, LV_ALIGN_TOP_MID, 0, 14);
-  for (int i = 0; i < N_SLOTS; i++) {
-    Slot &s = v.slot[i]; s = Slot(); s.e = -1;
-    s.box = box(parent, 13, TOP, 146, 72);
+  const int w = content(), space = px(4), b = (w - 2 * space) / 3;
+  v.title = label_at(parent, f.title, LV_ALIGN_TOP_MID, 0, px(14));
+  for (auto &s : v.slot) { s = Slot(); s.e = -1; }
+  for (int i = 0; i < n_slots(); i++) {
+    Slot &s = v.slot[i];
+    s.box = box(parent, margin(), page_top(), w, px(72));
     s.label = label(s.box, "", nullptr);
-    s.value = label_at(s.box, nullptr, LV_ALIGN_TOP_LEFT, 0, 18);
+    s.value = label_at(s.box, nullptr, LV_ALIGN_TOP_LEFT, 0, px(18));
     if (!main) continue;
     static const char *const SYM[] = {LV_SYMBOL_UP, LV_SYMBOL_STOP, LV_SYMBOL_DOWN};
-    for (int k = 0; k < 3; k++) s.b[k] = key(s.box, k * 50, 22, 46, 50, 0x333333, click, i * 4 + k, false, sym, SYM[k], &s.s[k]);
-    s.wide = key(s.box, 0, 0, 146, 42, 0x333333, click, i * 4 + 3, true, nullptr, "", &s.wide_t);
+    for (int k = 0; k < 3; k++) s.b[k] = key(s.box, k * (w - b) / 2, px(22), b, px(50), 0x333333, click, i * 4 + k, false, f.keys, SYM[k], &s.s[k]);
+    s.wide = key(s.box, 0, 0, w, px(42), 0x333333, click, i * 4 + 3, true, nullptr, "", &s.wide_t);
   }
-  v.foot = key(parent, 13, 272, 146, 42, 0x1E3A5F, foot_click, main ? 0 : 1, false, sym, "", &v.foot_t);
+  v.foot = key(parent, margin(), height() - px(48), w, px(42), 0x1E3A5F, foot_click, main ? 0 : 1, false, f.keys, "", &v.foot_t);
+}
+
+// Guest Wi-Fi: white from below the weather to the bottom, the QR code as large as it fits with two lines below it
+static void place_guest(lv_obj_t *paper, lv_obj_t *qr, lv_obj_t *ssid, lv_obj_t *password, lv_obj_t *until) {
+  int size = std::min(width() - px(24), height() - px(172)), y = px(126);
+  lv_obj_align(paper, LV_ALIGN_TOP_MID, 0, px(124)); lv_obj_set_size(paper, width(), height() - px(124));
+  lv_qrcode_set_size(qr, size); lv_obj_align(qr, LV_ALIGN_TOP_MID, 0, y);
+  lv_obj_align(ssid, LV_ALIGN_TOP_MID, 0, y + size); lv_obj_align(password, LV_ALIGN_TOP_MID, 0, y + size + px(21));
+  lv_obj_align(until, LV_ALIGN_TOP_LEFT, px(10), px(262));
 }
 
 static void build(lv_obj_t *tiles, lv_obj_t *t_home, lv_obj_t *t_room, lv_obj_t *t_list, lv_obj_t *t_watch, lv_obj_t *t_status, const Fonts &f,
                   esphome::mqtt::MQTTClientComponent *mqtt, const std::string &home, std::function<void()> on_language) {
   tiles_ = tiles; mqtt_ = mqtt; home_name = home; language_changed = on_language;
   prefix = mqtt->get_topic_prefix().c_str(); fonts = f;
-  const lv_font_t *sym = &lv_font_montserrat_20;
+  const int w = content(), b = w * 42 / 146;
   build_view(view, t_room, f, true); build_view(watch, t_watch, f, false);
 
   climate = ClimatePanel();
-  climate.box = box(t_room, 13, TOP, 146, 206);
-  climate.power = key(climate.box, 0, 0, 146, 42, 0x333333, climate_click, 0, false, nullptr, "", &climate.power_t);
-  climate.temp = label_at(climate.box, nullptr, LV_ALIGN_TOP_MID, 0, 48);
-  climate.minus = key(climate.box, 0, 72, 42, 46, 0x333333, climate_click, 1, false, sym, LV_SYMBOL_MINUS, nullptr);
-  climate.plus = key(climate.box, 104, 72, 42, 46, 0x333333, climate_click, 2, false, sym, LV_SYMBOL_PLUS, nullptr);
-  climate.target = label_at(climate.box, f.title, LV_ALIGN_TOP_MID, 0, 85);
-  climate.mode = key(climate.box, 0, 124, 146, 38, 0x333333, climate_click, 3, false, nullptr, "", &climate.mode_t);
-  climate.fan = key(climate.box, 0, 168, 146, 38, 0x333333, climate_click, 4, false, nullptr, "", &climate.fan_t);
+  climate.box = box(t_room, margin(), page_top(), w, px(206));
+  climate.power = key(climate.box, 0, 0, w, px(42), 0x333333, climate_click, 0, false, nullptr, "", &climate.power_t);
+  climate.temp = label_at(climate.box, nullptr, LV_ALIGN_TOP_MID, 0, px(48));
+  climate.minus = key(climate.box, 0, px(72), b, px(46), 0x333333, climate_click, 1, false, f.keys, LV_SYMBOL_MINUS, nullptr);
+  climate.plus = key(climate.box, w - b, px(72), b, px(46), 0x333333, climate_click, 2, false, f.keys, LV_SYMBOL_PLUS, nullptr);
+  climate.target = label_at(climate.box, f.title, LV_ALIGN_TOP_MID, 0, px(85));
+  climate.mode = key(climate.box, 0, px(124), w, px(38), 0x333333, climate_click, 3, false, nullptr, "", &climate.mode_t);
+  climate.fan = key(climate.box, 0, px(168), w, px(38), 0x333333, climate_click, 4, false, nullptr, "", &climate.fan_t);
 
-  list_title = label_at(t_list, f.title, LV_ALIGN_TOP_MID, 0, 14);
-  for (int i = 0; i < N_LIST; i++)
-    list_b[i] = key(t_list, 13, 58 + i * 43, 146, 38, 0x333333, list_click, i, false, nullptr, "", &list_t[i]);
+  list_title = label_at(t_list, f.title, LV_ALIGN_TOP_MID, 0, px(14));
+  for (int i = 0; i < n_list(); i++)
+    list_b[i] = key(t_list, margin(), px(58) + i * px(43), w, px(38), 0x333333, list_click, i, false, nullptr, "", &list_t[i]);
 
-  status.title = label_at(t_status, f.title, LV_ALIGN_TOP_MID, 0, 14);
-  status.clock = label_at(t_home, f.clock, LV_ALIGN_TOP_MID, 0, 5);
-  status.date = label_at(t_home, nullptr, LV_ALIGN_TOP_MID, 0, 47);
-  status.icon = label_at(t_home, f.icons, LV_ALIGN_TOP_MID, -44, 58);
-  status.temp = label_at(t_home, f.big, LV_ALIGN_TOP_MID, 0, 68);
-  status.source = label_at(t_home, f.small, LV_ALIGN_TOP_MID, 0, 110);
+  status.title = label_at(t_status, f.title, LV_ALIGN_TOP_MID, 0, px(14));
+  status.clock = label_at(t_home, f.clock, LV_ALIGN_TOP_MID, 0, px(5));
+  status.date = label_at(t_home, nullptr, LV_ALIGN_TOP_MID, 0, px(47));
+  status.icon = label_at(t_home, f.icons, LV_ALIGN_TOP_MID, px(-44), px(58));
+  status.temp = label_at(t_home, f.big, LV_ALIGN_TOP_MID, 0, px(68));
+  status.source = label_at(t_home, f.small, LV_ALIGN_TOP_MID, 0, px(110));
   set_text(status.source, f.source); set_color(status.source, 0xA0A0A0);
-  for (auto &h : house.line) { h.icon = label(t_home, "", f.symbols); h.label = label(t_home, "", nullptr); }
-  house.logo = lv_image_create(t_home); lv_image_set_src(house.logo, f.logo); lv_obj_align(house.logo, LV_ALIGN_TOP_MID, 0, 138);
-  house.wait = label_at(t_home, nullptr, LV_ALIGN_TOP_MID, 0, 274); set_color(house.wait, 0xA0A0A0);
+  for (int i = 0; i < n_home(); i++) { auto &h = house.line[i]; h.icon = label(t_home, "", f.symbols); h.label = label(t_home, "", nullptr); }
+  house.logo = lv_image_create(t_home); lv_image_set_src(house.logo, f.logo); lv_obj_align(house.logo, LV_ALIGN_TOP_MID, 0, px(138));
+  house.wait = label_at(t_home, nullptr, LV_ALIGN_TOP_MID, 0, px(274)); set_color(house.wait, 0xA0A0A0);
   lv_obj_t **rows[] = {&status.ip, &status.wifi, &status.mqtt, &status.home, &status.version, &status.plan};
-  for (int i = 0; i < 6; i++) *rows[i] = label_at(t_status, nullptr, LV_ALIGN_TOP_LEFT, 10, 58 + i * 26);
-  lv_obj_set_width(status.plan, 156);
+  for (int i = 0; i < 6; i++) *rows[i] = label_at(t_status, nullptr, LV_ALIGN_TOP_LEFT, px(10), px(58) + i * px(26));
+  lv_obj_set_width(status.plan, width() - px(16));
 
   show(view); show(watch); show_list(); paint_plan_line(); paint_weather();
   load();

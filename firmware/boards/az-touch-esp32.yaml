@@ -1,6 +1,8 @@
 # AZ-Touch / ArduiTouch wall housing (AZ-Delivery, 2.4 or 2.8 inch) with an ESP32 DevKitC: ILI9341 display 240 x 320, XPT2046 touch, 4 MB flash
-# The pages are 172 pixels wide and stand in the middle of the display.
 # Not tested on a real board yet.
+substitutions:
+  zoom: 1   # texts and keys, see the Waveshare board
+
 packages:
   # Values until the touch has been set up on the display
   touch: !include {file: ../parts/touch.yaml, vars: {swap: "false", mirror_x: "true", mirror_y: "false", x_min: 280, x_max: 3860, y_min: 340, y_max: 3860}}

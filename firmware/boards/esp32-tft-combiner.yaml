@@ -1,6 +1,8 @@
 # ESP32 TFT Combiner by Dustin Watts (board of the FreeTouchDeck) with an ESP32 DevKitC: 3.5 inch ILI9488 display 320 x 480, XPT2046 touch, 4 MB flash
-# The pages are 172 x 320 pixels and stand in the middle of the display.
 # Not tested on a real board yet.
+substitutions:
+  zoom: 1.5   # texts and keys, see the Waveshare board
+
 packages:
   # Values until the touch has been set up on the display
   touch: !include {file: ../parts/touch.yaml, vars: {swap: "false", mirror_x: "true", mirror_y: "false", x_min: 280, x_max: 3860, y_min: 340, y_max: 3860}}

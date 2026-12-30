@@ -1,5 +1,7 @@
 # AZ-Touch mit ESP32
 
+![Seiten mit einem Beispielhaus (Emulator)](../docs/images/size-240x320.png)
+
 [English](az-touch-esp32.md) · [Seite des Herstellers](https://www.hwhardsoft.de/deutsch/projekte/arduitouch-esp/)
 
 **Noch nicht auf einem echten Gerät getestet.** Die Firmware startet in einem Emulator, der weder Display noch Touch noch WLAN kennt. Rückmeldungen sind willkommen.
@@ -9,7 +11,7 @@ Wandgehäuse von AZ-Delivery, früher ArduiTouch, mit eingestecktem ESP32 DevKit
 | Teil | Angaben |
 |---|---|
 | Chip | ESP32, 4 MB Flash, WLAN 2,4 GHz. PSRAM ist nicht nötig |
-| Display | 2,4 oder 2,8 Zoll, 240 x 320, ILI9341 über SPI. Die Seiten sind 172 Pixel breit und stehen in der Mitte |
+| Display | 2,4 oder 2,8 Zoll, 240 x 320, ILI9341 über SPI. Die Seiten füllen das Display |
 | Touch | XPT2046, druckempfindlich, am selben SPI |
 
 | Funktion | GPIO |

@@ -194,6 +194,6 @@ Geräte aus einer Datei, die mit `include` gelesen wurde, schreibt FHEM beim Spe
 
 1. Eine Datei in `firmware/boards` kopieren und Chip, Anschlüsse, Display (id `lcd`), Touch (id `touch`) und Beleuchtung anpassen. Eine Taste sollte das Skript `enter_setup` aufrufen, sonst öffnet sich die Einrichtung nur beim ersten Start.
 2. In `my-house.yaml` diese Datei bei `board:` eintragen.
-3. Die Seiten sind für 172 x 320 Pixel gezeichnet. Auf einem größeren Display stehen sie in der Mitte. Für ein kleineres oder für die ganze Fläche müssen auch die Maße in `common.yaml`, `parts/rooms.h` und `parts/remote_test.h` angepasst werden.
+3. Die Seiten passen sich der Größe des Displays selbst an. Die Board-Datei braucht nur `zoom` für Schrift und Tasten: der kleinere Wert aus Breite / 172 und Höhe / 320, in Schritten von 0,1, zum Beispiel 1,5 für 320 x 480. Displays kleiner als 172 x 320 werden nicht unterstützt.
 
 Über Dateien für weitere Boards freue ich mich, bitte mit einem Foto und ohne eigene Zugangsdaten.

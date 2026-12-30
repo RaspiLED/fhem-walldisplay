@@ -1,5 +1,10 @@
 # Waveshare ESP32-C6-Touch-LCD-1.47: JD9853 display 172 x 320, AXS5106L touch, 8 MB flash
 # A board file provides: chip, display (id lcd), touchscreen (id touch), backlight and, if present, a key that turns the page.
+# The pages take the size of the display by themselves. zoom enlarges texts and keys: the smaller one of width / 172 and height / 320, not below 1,
+# in steps of 0.1, because there are symbols only in even sizes
+substitutions:
+  zoom: 1
+
 esp32:
   variant: esp32c6
   board: esp32-c6-devkitc-1

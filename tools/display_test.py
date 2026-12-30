@@ -1,14 +1,16 @@
 #!/usr/bin/env python3
 """Talks to the debug access of the display, see "Debug access" in docs/en/protocol.md."""
-import hashlib, hmac, os, re, sys, time, urllib.error, urllib.request
+import hashlib, hmac, json, os, re, sys, time, urllib.error, urllib.request
 from PIL import Image
 
-W, H, STRIP = 172, 320, 20
+STRIP = 20
 
 
 class Display:
     def __init__(self, ip, password, port=8080):
         self.base, self.key, self.nonce = f"http://{ip}:{port}", password.encode(), None
+        info = json.loads(self.call("/info"))
+        self.w, self.h = info.get("width", 172), info.get("height", 320)
 
     def call(self, uri, body=b"", check=True):
         if not self.nonce:
@@ -28,14 +30,14 @@ class Display:
             return e.code
 
     def shot(self, path=None, scale=1):
-        raw = b"".join(self.call(f"/shot?y={y}&h={STRIP}") for y in range(0, H, STRIP))
+        raw = b"".join(self.call(f"/shot?y={y}&h={min(STRIP, self.h - y)}") for y in range(0, self.h, STRIP))
         px = bytearray()
         for i in range(0, len(raw), 2):
             v = raw[i] << 8 | raw[i + 1]  # the display wants the high byte first
             px += bytes(((v >> 11) * 255 // 31, (v >> 5 & 63) * 255 // 63, (v & 31) * 255 // 31))
-        im = Image.frombytes("RGB", (W, H), bytes(px))
+        im = Image.frombytes("RGB", (self.w, self.h), bytes(px))
         if scale > 1:
-            im = im.resize((W * scale, H * scale), Image.LANCZOS)
+            im = im.resize((self.w * scale, self.h * scale), Image.LANCZOS)
         if path:
             im.save(path)
         return im
@@ -51,7 +53,7 @@ class Display:
         out = []
         for l in self.call("/texts").decode().split("\n"):
             m = re.match(r"(-?\d+) (-?\d+) (-?\d+) (-?\d+) \| (-?\d+) (-?\d+) \| (.*)", l)
-            if m and int(m.group(2)) < H and int(m.group(4)) >= 0:  # only what is on the screen
+            if m and int(m.group(2)) < self.h and int(m.group(4)) >= 0:  # only what is on the screen
                 out.append((*map(int, m.groups()[:6]), m.group(7)))
         return out
 

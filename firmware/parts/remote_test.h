@@ -24,8 +24,7 @@ namespace remote_test {
 
 static const char *const LOG = "remote_test";
 static const uint32_t DURATION_MS = 5 * 60 * 1000;
-// Coordinates here count from the corner of the pages, see rooms::left() and top()
-static const int W = 172, H = 320, MAX_STRIP = 20;
+static const int MAX_STRIP = 20;
 
 struct Job { std::string path, query, body, out; int code = 200; bool binary = false; volatile bool pending = false; };
 static Job job;
@@ -42,12 +41,12 @@ static int tap_x = 0, tap_y = 0;
 // ---------- Main loop side ----------
 static bool guest_visible() {
   if (rooms::tile == rooms::HOME) return true;
-  lv_area_t a; lv_obj_get_coords(guest, &a); lv_area_move(&a, -rooms::left(), -rooms::top());
-  return a.x2 >= 0 && a.x1 < W && a.y2 >= 0 && a.y1 < H;
+  lv_area_t a; lv_obj_get_coords(guest, &a);
+  return a.x2 >= 0 && a.x1 < rooms::width() && a.y2 >= 0 && a.y1 < rooms::height();
 }
 
 static void read_finger(lv_indev_t *, lv_indev_data_t *d) {
-  d->point.x = tap_x + rooms::left(); d->point.y = tap_y + rooms::top();
+  d->point.x = tap_x; d->point.y = tap_y;
   d->state = tap_until && (int32_t) (tap_until - esphome::millis()) > 0 ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;
 }
 
@@ -64,7 +63,7 @@ static void start() {
   rooms::test_log.clear(); rooms::test_mode = true;
   need_finger();
   // Visible mark: red frame and "TEST", lets touches through
-  mark = rooms::box(lv_layer_top(), rooms::left(), rooms::top(), W, H);
+  mark = rooms::box(lv_layer_top(), 0, 0, rooms::width(), rooms::height());
   lv_obj_set_style_border_width(mark, 2, 0); lv_obj_set_style_border_color(mark, lv_color_hex(0xFF3030), 0);
   lv_obj_t *l = rooms::label(mark, "TEST", rooms::fonts.small);
   lv_obj_set_style_bg_color(l, lv_color_hex(0xFF3030), 0); lv_obj_set_style_bg_opa(l, LV_OPA_COVER, 0);
@@ -97,21 +96,22 @@ static void copy_pixels(lv_event_t *e) {
   lv_draw_buf_t *b = lv_display_get_buf_active(disp);
   if (!a || !b) return;
   uint32_t stride = b->header.stride;
-  int left = rooms::left(), top = rooms::top();
-  for (int y = std::max<int>(a->y1 - top, strip_y); y <= std::min<int>(a->y2 - top, strip_y + strip_h - 1); y++) {
-    int x1 = std::max<int>(a->x1 - left, 0), x2 = std::min<int>(a->x2 - left, W - 1);
+  const int W = rooms::width();
+  for (int y = std::max<int>(a->y1, strip_y); y <= std::min<int>(a->y2, strip_y + strip_h - 1); y++) {
+    int x1 = std::max<int>(a->x1, 0), x2 = std::min<int>(a->x2, W - 1);
     if (x2 < x1) continue;
-    memcpy(&job.out[((y - strip_y) * W + x1) * 2], b->data + (y + top - a->y1) * stride + (x1 + left - a->x1) * 2, (x2 - x1 + 1) * 2);
+    memcpy(&job.out[((y - strip_y) * W + x1) * 2], b->data + (y - a->y1) * stride + (x1 - a->x1) * 2, (x2 - x1 + 1) * 2);
   }
 }
 static void shot() {
+  const int W = rooms::width(), H = rooms::height();
   strip_y = arg("y", 0); strip_h = arg("h", MAX_STRIP);
   if (strip_y < 0 || strip_h < 1 || strip_h > MAX_STRIP || strip_y + strip_h > H) { job.code = 400; return; }
   lv_display_t *d = lv_display_get_default();
   lv_refr_now(d);   // everything still waiting first
   if (guest_visible()) { job.code = 403; job.out = "guest page"; return; }
   job.out.assign(W * strip_h * 2, 0); job.binary = true;
-  lv_area_t a = {rooms::left(), rooms::top() + strip_y, rooms::left() + W - 1, rooms::top() + strip_y + strip_h - 1};
+  lv_area_t a = {0, strip_y, W - 1, strip_y + strip_h - 1};
   lv_display_add_event_cb(d, copy_pixels, LV_EVENT_FLUSH_START, nullptr);
   lv_obj_invalidate_area(lv_screen_active(), &a);
   lv_refr_now(d);
@@ -123,9 +123,8 @@ static void collect(lv_obj_t *o) {
   if (lv_obj_has_flag(o, LV_OBJ_FLAG_HIDDEN) || o == guest) return;
   if (lv_obj_check_type(o, &lv_label_class)) {
     lv_area_t a, p; lv_obj_get_coords(o, &a); lv_obj_get_coords(lv_obj_get_parent(o), &p);
-    lv_area_move(&a, -rooms::left(), -rooms::top()); lv_area_move(&p, -rooms::left(), -rooms::top());
     std::string t = lv_label_get_text(o);
-    if (a.x2 >= 0 && a.x1 < W && !t.empty()) {
+    if (a.x2 >= 0 && a.x1 < rooms::width() && !t.empty()) {
       char b[64]; snprintf(b, sizeof(b), "%d %d %d %d | %d %d | ", (int) a.x1, (int) a.y1, (int) a.x2, (int) a.y2, (int) p.x1, (int) p.x2);
       job.out += b + t + "\n";
     }
@@ -138,11 +137,11 @@ static void handle() {
   const std::string &p = job.path;
   if (p == "/start") { start(); return; }
   if (p == "/info") {
-    char b[200];
-    snprintf(b, sizeof(b), "{\"test\":%s,\"left\":%d,\"tile\":%d,\"room\":%d,\"rooms\":%d,\"heap\":%u,\"heap_min\":%u,\"block\":%u,\"uptime\":%u}",
+    char b[256];
+    snprintf(b, sizeof(b), "{\"test\":%s,\"left\":%d,\"tile\":%d,\"room\":%d,\"rooms\":%d,\"heap\":%u,\"heap_min\":%u,\"block\":%u,\"uptime\":%u,\"width\":%d,\"height\":%d}",
              rooms::test_mode ? "true" : "false", rooms::test_mode ? (int) (ends - esphome::millis()) / 1000 : 0, rooms::tile, rooms::view.room,
              (int) rooms::plan.rooms.size(), (unsigned) esp_get_free_heap_size(), (unsigned) esp_get_minimum_free_heap_size(),
-             (unsigned) heap_caps_get_largest_free_block(MALLOC_CAP_8BIT), (unsigned) (esphome::millis() / 1000));
+             (unsigned) heap_caps_get_largest_free_block(MALLOC_CAP_8BIT), (unsigned) (esphome::millis() / 1000), rooms::width(), rooms::height());
     job.out = b; return;
   }
   if (!rooms::test_mode) { job.code = 409; job.out = "test mode is off"; return; }
@@ -163,7 +162,7 @@ static void handle() {
     if (f >= -1) rooms::choose_floor(f);
   }
   else if (p == "/tap") {
-    tap_x = std::clamp(arg("x", 0), 0, W - 1); tap_y = std::clamp(arg("y", 0), 0, H - 1);
+    tap_x = std::clamp(arg("x", 0), 0, rooms::width() - 1); tap_y = std::clamp(arg("y", 0), 0, rooms::height() - 1);
     tap_until = (esphome::millis() + std::clamp(arg("ms", 100), 50, 2000)) | 1;
   }
   else if (p == "/lang") {
@@ -276,7 +275,7 @@ static void setup(lv_obj_t *guest_tile) {
   self_test::press = [](lv_obj_t *o, int ms) {   // a hidden or covered key gets no touch, just like with a real finger
     need_finger();
     lv_area_t a; lv_obj_get_coords(o, &a);
-    tap_x = std::clamp<int>((a.x1 + a.x2) / 2 - rooms::left(), 0, W - 1); tap_y = std::clamp<int>((a.y1 + a.y2) / 2 - rooms::top(), 0, H - 1);
+    tap_x = std::clamp<int>((a.x1 + a.x2) / 2, 0, rooms::width() - 1); tap_y = std::clamp<int>((a.y1 + a.y2) / 2, 0, rooms::height() - 1);
     tap_until = (esphome::millis() + ms) | 1;
   };
 }

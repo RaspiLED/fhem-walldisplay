@@ -230,18 +230,18 @@ static void task(void *) {
 static void draw() {
   screen = rooms::box(lv_layer_top(), 0, 0, lv_pct(100), lv_pct(100));
   lv_obj_set_style_bg_color(screen, lv_color_white(), 0); lv_obj_set_style_bg_opa(screen, LV_OPA_COVER, 0);
-  lv_obj_set_style_pad_top(screen, rooms::top(), 0);
+  lv_obj_set_style_pad_top(screen, std::max(0, (rooms::height() - rooms::px(320)) / 2), 0);
   lv_obj_add_flag(screen, LV_OBJ_FLAG_CLICKABLE);   // nothing below reacts to touches
   auto line = [](int y, const lv_font_t *f, const std::string &t) {
-    lv_obj_t *l = rooms::label_at(screen, f, LV_ALIGN_TOP_MID, 0, y);
+    lv_obj_t *l = rooms::label_at(screen, f, LV_ALIGN_TOP_MID, 0, rooms::px(y));
     lv_obj_set_style_text_color(l, lv_color_black(), 0); lv_label_set_text(l, t.c_str()); return l;
   };
   line(6, rooms::fonts.title, "Einrichten · Setup");
   if (!ready) { hint = line(140, nullptr, "..."); return; }
   lv_obj_t *q = lv_qrcode_create(screen);
-  lv_qrcode_set_size(q, 148); lv_qrcode_set_dark_color(q, lv_color_black()); lv_qrcode_set_light_color(q, lv_color_white());
+  lv_qrcode_set_size(q, rooms::px(148)); lv_qrcode_set_dark_color(q, lv_color_black()); lv_qrcode_set_light_color(q, lv_color_white());
   std::string t = "WIFI:T:WPA;S:" + ap_ssid + ";P:" + ap_password + ";;";
-  lv_qrcode_update(q, t.data(), t.size()); lv_obj_align(q, LV_ALIGN_TOP_MID, 0, 32);
+  lv_qrcode_update(q, t.data(), t.size()); lv_obj_align(q, LV_ALIGN_TOP_MID, 0, rooms::px(32));
   line(188, nullptr, "1. WLAN / Wi-Fi"); line(208, rooms::fonts.title, ap_ssid); line(228, rooms::fonts.title, ap_password);
   line(258, nullptr, "2. Browser"); line(278, rooms::fonts.title, "192.168.4.1");
   hint = line(300, nullptr, "");

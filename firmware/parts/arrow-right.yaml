@@ -3,10 +3,10 @@ button:
   align: TOP_RIGHT
   # large touch area down to below the title
   y: 0
-  width: 60
-  height: 54
+  width: ${(60 * zoom) | round | int}
+  height: ${(54 * zoom) | round | int}
   bg_opa: TRANSP
   shadow_width: 0
   on_short_click:
     - script.execute: {id: turn_page, by: 1}
-  widgets: [{label: {align: RIGHT_MID, text: "\uF054", text_font: montserrat_20, text_color: "${color}"}}]
+  widgets: [{label: {align: RIGHT_MID, text: "\uF054", text_font: "montserrat_${(20 * zoom) | round | int}", text_color: "${color}"}}]

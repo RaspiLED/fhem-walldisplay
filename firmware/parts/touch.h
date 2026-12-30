@@ -39,8 +39,8 @@ static void save(const Result &r) {
   nvs_close(h);
 }
 
-static int width() { return lv_display_get_horizontal_resolution(nullptr); }
-static int height() { return lv_display_get_vertical_resolution(nullptr); }
+using rooms::width;
+static int height() { return rooms::height(); }
 
 static void ask(int n) {
   step = n; count = sum_x = sum_y = 0; pressed = 0; since = esphome::millis();

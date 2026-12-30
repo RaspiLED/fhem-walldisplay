@@ -1,5 +1,7 @@
 # ESP32 TFT Combiner
 
+![Seiten mit einem Beispielhaus (Emulator)](../docs/images/size-320x480.png)
+
 [English](esp32-tft-combiner.md) · [Projektseite](https://github.com/DustinWatts/ESP32_TFT_Combiner)
 
 **Noch nicht auf einem echten Gerät getestet.** Die Firmware startet in einem Emulator, der weder Display noch Touch noch WLAN kennt. Rückmeldungen sind willkommen.
@@ -9,7 +11,7 @@ Platine von Dustin Watts für einen ESP32 DevKitC mit 38 Pins und ein 3,5-Zoll-D
 | Teil | Angaben |
 |---|---|
 | Chip | ESP32, 4 MB Flash, WLAN 2,4 GHz. PSRAM ist nicht nötig |
-| Display | 3,5 Zoll, 320 x 480, ILI9488 über SPI. Die Seiten sind 172 x 320 Pixel groß und stehen in der Mitte |
+| Display | 3,5 Zoll, 320 x 480, ILI9488 über SPI. Die Seiten füllen das Display, Schrift und Tasten sind 1,5-mal so groß |
 | Touch | XPT2046, druckempfindlich, am selben SPI |
 
 | Funktion | GPIO |

@@ -194,6 +194,6 @@ FHEM does not save devices from a file read with `include` to `fhem.cfg`. The ex
 
 1. Copy a file in `firmware/boards` and change chip, pins, display (id `lcd`), touch (id `touch`) and backlight. A key should call the script `enter_setup`, otherwise the setup only opens on the first start.
 2. Enter this file at `board:` in `my-house.yaml`.
-3. The pages are drawn for 172 x 320 pixels. On a larger display they stand in the middle. For a smaller one or to use the whole area, the dimensions in `common.yaml`, `parts/rooms.h` and `parts/remote_test.h` must be changed too.
+3. The pages take the size of the display by themselves. The board file only needs `zoom` for texts and keys: the smaller one of width / 172 and height / 320, in steps of 0.1, for example 1.5 for 320 x 480. Displays smaller than 172 x 320 are not supported.
 
 Files for more boards are welcome, please with a photo and without your own credentials.
