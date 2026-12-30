@@ -15,7 +15,7 @@ static int lang = ROOMS_DEFAULT_LANG;
 
 enum Text {
   T_ON, T_OFF, T_OFFLINE, T_OPENING, T_CLOSING, T_ABOUT, T_OPEN, T_CLOSED, T_MOTION, T_STILL, T_MOVING, T_UNKNOWN,
-  T_ROOMS, T_BACK, T_MORE, T_LIGHT, T_SHUTTERS, T_CLIMATE, T_WAIT_PLAN, T_MONITOR, T_NO_VALUES,
+  T_ROOMS, T_BACK, T_MORE, T_LIGHT, T_SHUTTERS, T_CLIMATE, T_MONITOR, T_NO_VALUES,
   T_ROOM_TEMP, T_MODE, T_FAN, T_AUTO, T_COOL, T_HEAT, T_DRY, T_FAN_ONLY, T_FAN_AUTO,
   T_WIFI, T_CONNECTED, T_DISCONNECTED, T_NO_ANSWER, T_PLAN, T_NONE, T_DEVICES, T_REJECTED,
   T_ROOMS_N, T_GUEST, T_WAIT_TIME, T_EXPIRED, T_VALID_UNTIL, T_WAIT_FOR,
@@ -27,7 +27,7 @@ static const char *const TEXTS[T_COUNT][2] = {
     {"an", "on"}, {"aus", "off"}, {"offline", "offline"}, {"fährt auf", "opening"}, {"fährt zu", "closing"},
     {"ca. ", "approx. "}, {"offen", "open"}, {"zu", "closed"}, {"Bewegung", "motion"}, {"ruhig", "no motion"}, {"fährt", "moving"}, {"unbekannt", "unknown"},
     {"Räume", "Rooms"}, {"Zurück", "Back"}, {"Weiter", "More"}, {"Licht", "Lights"}, {"Rollladen", "Shutters"},
-    {"Klima", "Climate"}, {"Warte auf Plan", "Waiting for plan"}, {"Überblick", "Overview"}, {"Keine Werte", "No values"},
+    {"Klima", "Climate"}, {"Überblick", "Overview"}, {"Keine Werte", "No values"},
     {"Raum", "Room"}, {"Modus", "Mode"}, {"Lüfter", "Fan"}, {"Auto", "Auto"}, {"Kühlen", "Cool"}, {"Heizen", "Heat"},
     {"Trocknen", "Dry"}, {"Lüften", "Fan"}, {"auto", "auto"},
     {"WLAN", "Wi-Fi"}, {"verbunden", "connected"}, {"getrennt", "disconnected"}, {"keine Antwort", "no answer"},

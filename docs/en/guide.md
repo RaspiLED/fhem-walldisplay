@@ -182,7 +182,7 @@ With `remote_test: "false"` in `my-house.yaml` the test access is left out compl
 
 | Display shows | Cause |
 |---|---|
-| "Waiting for plan" | FHEM has not sent anything: look at `get Panel check`, then `set Panel update` |
+| "Waiting for FHEM" | FHEM has not sent anything: look at `get Panel check`, then `set Panel update` |
 | States stay "?" | no connection to FHEM, the last page shows Wi-Fi and MQTT |
 | "offline" | FHEM itself cannot reach the device |
 | "Unknown module WallDisplay" | `reload 98_WallDisplay.pm` is missing |

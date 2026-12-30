@@ -232,12 +232,14 @@ static void repaint() {
   paint_climate();
 }
 
+static std::string waiting() { return std::string(text(T_WAIT_FOR)) + " " + home_name; }   // no plan or no states yet
+
 static void show(View &v) {
   bool main = &v == &view, empty = plan.rooms.empty() || (!main && plan.monitor < 0);
   if (main) climate.e = -1;
   int list[N_SLOTS], n = 0, k = 0, pages = 1;
   if (!empty) pages = layout(v.room, v.page, list, &n, &k);
-  set_text(v.title, empty ? text(main ? T_WAIT_PLAN : T_NO_VALUES) : main ? plan.rooms[v.room].name.get() : text(T_MONITOR));
+  set_text(v.title, empty ? (main ? waiting() : text(T_NO_VALUES)) : main ? plan.rooms[v.room].name.get() : text(T_MONITOR));
   int y = TOP; bool panel = false;
   for (int i = 0; i < N_SLOTS; i++) {
     Slot &s = v.slot[i];
@@ -454,7 +456,7 @@ static void paint_house() {
   }
   visible(house.wait, !guest_on && l.empty());
   visible(house.logo, guest_on ? guest_waits : l.empty());   // also in the place of the QR code until the time is known
-  set_text(house.wait, plan.rooms.empty() ? text(T_WAIT_PLAN) : got_state ? text(T_NO_VALUES) : std::string(text(T_WAIT_FOR)) + " " + home_name);
+  set_text(house.wait, got_state ? text(T_NO_VALUES) : waiting());
 }
 static void set_guest(bool on, bool waits) { guest_on = on; guest_waits = waits; paint_house(); }
 
