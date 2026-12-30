@@ -230,6 +230,7 @@ static void task(void *) {
 static void draw() {
   screen = rooms::box(lv_layer_top(), 0, 0, lv_pct(100), lv_pct(100));
   lv_obj_set_style_bg_color(screen, lv_color_white(), 0); lv_obj_set_style_bg_opa(screen, LV_OPA_COVER, 0);
+  lv_obj_set_style_pad_top(screen, rooms::top(), 0);
   lv_obj_add_flag(screen, LV_OBJ_FLAG_CLICKABLE);   // nothing below reacts to touches
   auto line = [](int y, const lv_font_t *f, const std::string &t) {
     lv_obj_t *l = rooms::label_at(screen, f, LV_ALIGN_TOP_MID, 0, y);

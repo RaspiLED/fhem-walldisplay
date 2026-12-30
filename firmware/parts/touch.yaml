@@ -1,0 +1,19 @@
+# For boards with a resistive touch: sets up direction and limits on the display, see touch.h.
+# Variables: the values until then
+esphome:
+  includes: [parts/touch_math.h, parts/touch.h]
+  on_boot:
+    - priority: -210   # after the pages
+      then:
+        - script.execute: {id: touch_setup_run, again: false}
+
+script:
+  - id: touch_setup_run
+    parameters: {again: bool}
+    then:
+      - lambda: 'touch_setup::start(id(touch), {${swap}, ${mirror_x}, ${mirror_y}, ${x_min}, ${x_max}, ${y_min}, ${y_max}}, again);'
+
+interval:
+  - interval: 20ms
+    then:
+      - lambda: touch_setup::loop();

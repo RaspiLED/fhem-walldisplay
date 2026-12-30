@@ -41,6 +41,7 @@ So geht es weiter: [Firmware aufspielen](docs/de/anleitung.md#3-firmware-aufspie
 |---|---|---|
 | [Waveshare ESP32-C6-Touch-LCD-1.47](hardware/waveshare-esp32-c6-touch-lcd-1.47.de.md) | 172 x 320, Touch | täglich in Betrieb |
 | [AZ-Touch mit ESP32](hardware/az-touch-esp32.de.md) | 240 x 320, Touch | noch nicht auf echtem Gerät getestet, Tester willkommen |
+| [ESP32 TFT Combiner](hardware/esp32-tft-combiner.de.md) | 320 x 480, Touch | noch nicht auf echtem Gerät getestet, Tester willkommen |
 
 Ein anderes Board braucht eine weitere Datei in [`firmware/boards`](firmware/boards), siehe [Anleitung](docs/de/anleitung.md#anderes-board).
 

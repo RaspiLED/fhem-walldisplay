@@ -25,4 +25,4 @@ Wall housing from AZ-Delivery, formerly ArduiTouch, with an ESP32 DevKitC plugge
 **Notes**
 
 - Install the firmware over the USB port of the DevKitC.
-- If touches arrive in the wrong place, the log over USB shows position and raw values of every touch. They belong into `calibration` and `transform` in `firmware/boards/az-touch-esp32.yaml`.
+- On the first start tap the three crosses, then the touch is set up. Without a tap for a minute the display goes on with default values and asks again after the next start. To repeat it, hold BOOT for at least 13 seconds and let go.

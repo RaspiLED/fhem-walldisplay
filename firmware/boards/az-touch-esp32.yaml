@@ -1,6 +1,10 @@
 # AZ-Touch / ArduiTouch wall housing (AZ-Delivery, 2.4 or 2.8 inch) with an ESP32 DevKitC: ILI9341 display 240 x 320, XPT2046 touch, 4 MB flash
 # The pages are 172 pixels wide and stand in the middle of the display.
 # Not tested on a real board yet.
+packages:
+  # Values until the touch has been set up on the display
+  touch: !include {file: ../parts/touch.yaml, vars: {swap: "false", mirror_x: "true", mirror_y: "false", x_min: 280, x_max: 3860, y_min: 340, y_max: 3860}}
+
 esp32:
   variant: esp32
   board: esp32dev
@@ -16,11 +20,15 @@ binary_sensor:
     on_press:
       - logger.log: "BOOT key"
       - script.execute: {id: turn_page, by: 1}
-    on_click:   # hold for 5 seconds, then let go: setup page
+    on_click:   # hold for 5 seconds, then let go: setup page. 12 seconds: set up the touch again
       - min_length: 5s
-        max_length: 60s
+        max_length: 12s
         then:
           - script.execute: enter_setup
+      - min_length: 12001ms
+        max_length: 60s
+        then:
+          - script.execute: {id: touch_setup_run, again: true}
 
 spi:
   clk_pin: GPIO18
@@ -35,13 +43,8 @@ touchscreen:
     # No interrupt pin: it is GPIO2 on the older boards and GPIO27 on the MOD version. Without it both work
     update_interval: 50ms
     threshold: 400
+    # Direction and limits: parts/touch.yaml
     calibration: {x_min: 280, x_max: 3860, y_min: 340, y_max: 3860}
-    transform:
-      mirror_x: true
-      mirror_y: false
-      swap_xy: false
-    on_touch:   # the raw values show what to change if touches arrive in the wrong place
-      - lambda: 'ESP_LOGI("touch", "Touch at %d, %d (raw %d, %d)", touch.x, touch.y, touch.x_raw, touch.y_raw);'
 
 output:
   - platform: ledc

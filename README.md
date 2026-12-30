@@ -41,6 +41,7 @@ Next step: [install the firmware](docs/en/guide.md#3-install-the-firmware). The 
 |---|---|---|
 | [Waveshare ESP32-C6-Touch-LCD-1.47](hardware/waveshare-esp32-c6-touch-lcd-1.47.md) | 172 x 320, touch | in daily use |
 | [AZ-Touch with ESP32](hardware/az-touch-esp32.md) | 240 x 320, touch | not tested on a real board yet, testers welcome |
+| [ESP32 TFT Combiner](hardware/esp32-tft-combiner.md) | 320 x 480, touch | not tested on a real board yet, testers welcome |
 
 Another board needs one more file in [`firmware/boards`](firmware/boards), see the [guide](docs/en/guide.md#another-board).
 

@@ -25,4 +25,4 @@ Wandgehäuse von AZ-Delivery, früher ArduiTouch, mit eingestecktem ESP32 DevKit
 **Hinweise**
 
 - Die Firmware über den USB-Anschluss des DevKitC aufspielen.
-- Kommen Berührungen an der falschen Stelle an, zeigt das Protokoll über USB Position und Rohwerte jeder Berührung. Sie gehören in `calibration` und `transform` in `firmware/boards/az-touch-esp32.yaml`.
+- Beim ersten Start die drei Kreuze antippen, damit ist der Touch eingerichtet. Ohne Tipp geht es nach einer Minute mit Vorgabewerten weiter, und das Display fragt beim nächsten Start wieder. Zum Wiederholen BOOT mindestens 13 Sekunden halten und loslassen.
