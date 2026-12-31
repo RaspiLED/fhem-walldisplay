@@ -108,10 +108,12 @@ python3 tools/usb_setup.py --ota-password off      # Updates über WLAN wieder a
 ```
 Danach kommt eine neue Version mit ESPHome und der `ota`-Datei des Release ohne Kabel aufs Display. Die Adresse zeigt `--status`:
 ```bash
-export ESPHOME_OTA_PASSWORD="$(cat ~/.config/fhem-walldisplay/ota-wall_display)"
-esphome upload --device 192.168.1.50 --file walldisplay-0.10.0-waveshare-esp32-c6-touch-lcd-1.47-ota.bin
+ESPHOME_OTA_PASSWORD="$(cat ~/.config/fhem-walldisplay/ota-wall_display)" \
+  esphome upload --device 192.168.1.50 --file walldisplay-0.10.0-waveshare-esp32-c6-touch-lcd-1.47-ota.bin
 ```
-Danach das Display etwa 90 Sekunden in Ruhe lassen. Startet es vorher neu, kehrt es zur alten Version zurück.
+Der Name der Datei endet mit der MQTT-Kennung des Displays, hier `wall_display`. Das Werkzeug nennt ihn beim Speichern.
+
+Danach das Display etwa 90 Sekunden in Ruhe lassen, auch `usb_setup.py` startet es neu. Startet es vorher neu, kehrt es zur alten Version zurück.
 
 **Mehrere Displays:** Jedes braucht eine eigene MQTT-Kennung und einen eigenen Anfang der Topics. Beides steht auf der Seite unter „Mehr“ und im Terminal bei `--all`.
 
