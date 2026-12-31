@@ -50,7 +50,7 @@ jobs:
       - name: Collect files
         run: |
           bin=$(find firmware/.esphome -name firmware.factory.bin | head -1)
-          build=$(dirname "$(dirname "$bin")")
+          build=$(echo "$bin" | cut -d/ -f1-4)   # firmware/.esphome/build/<name>
           mkdir dist
           cp "$bin" "dist/walldisplay-$VERSION-$BOARD-factory.bin"
           cp "$(dirname "$bin")/firmware.ota.bin" "dist/walldisplay-$VERSION-$BOARD-ota.bin"
