@@ -2,6 +2,7 @@
 #pragma once
 // Settings, setup over the USB cable and setup of the touch for the slim version on the ESP8266, see lite.h.
 // The same commands and answers as parts/usb.h, so docs/setup/index.html and tools/usb_setup.py work with it.
+// Also over USB: "memory", "tap <x> <y>" and "shot", see tools/usb_screenshot.py
 // Everything lies in two sectors of the flash memory between the firmware and the place for updates, the second one is a copy.
 #include <ESP8266WiFi.h>
 #include <coredecls.h>
@@ -19,6 +20,8 @@ namespace lite_setup {
 
 static const char *const LOG = "setup";
 static const uint32_t PLACE = 0x200000, SECTOR = 4096, MAGIC = 0x31504457;
+using esphome::Color;
+using esphome::display::Display;
 static uint32_t restart_at = 0;
 static touch_setup::Result touch;
 static bool touch_known = false;
@@ -142,6 +145,30 @@ static std::string submit(bool erase, const std::string &body) {
   restart_at = (esphome::millis() + 2500) | 1;
   return "ok";
 }
+static void draw(esphome::display::Display &it);
+// Picture of the screen over USB: draws it once more in strips of eight lines, RGB332 like on the display, and sends them as base64
+struct Picture : public Display {
+  uint8_t line[lite::W * 8]; int top = 0;
+  void draw_pixel_at(int x, int y, Color c) override { if (x >= 0 && x < lite::W && y >= top && y < top + 8) line[(y - top) * lite::W + x] = (c.r & 0xE0) | (c.g & 0xE0) >> 3 | c.b >> 6; }
+  esphome::display::DisplayType get_display_type() override { return esphome::display::DISPLAY_TYPE_COLOR; }
+  int get_width() override { return lite::W; }
+  int get_height() override { return lite::H; }
+  void update() override {}
+ protected:
+  int get_width_internal() override { return lite::W; }
+  int get_height_internal() override { return lite::H; }
+};
+static void shot() {
+  auto *p = new (std::nothrow) Picture();
+  if (!p) { answer("memory"); return; }
+  answer("shot 240 320");
+  for (p->top = 0; p->top < lite::H; p->top += 8) {
+    memset(p->line, 0, sizeof(p->line)); draw(*p);
+    for (int i = 0; i < 8; i++) { std::string t = esphome::base64_encode(p->line + i * lite::W, lite::W) + "\n"; Serial.write((const uint8_t *) t.data(), t.size()); }
+    esphome::App.feed_wdt(); yield();
+  }
+  delete p;
+}
 static void command(const std::string &line) {
   if (line == "setup values") answer(values());
   else if (line == "setup erase") answer(submit(true, ""));
@@ -149,6 +176,10 @@ static void command(const std::string &line) {
     size_t gap = line.find(' ', 11);
     if (gap == std::string::npos || (size_t) atoi(line.c_str() + 11) != line.size() - gap - 1) answer("length");
     else answer(submit(false, line.substr(gap + 1)));
+  } else if (line == "shot") shot();
+  else if (line.rfind("tap ", 0) == 0) {   // like a finger
+    int x, y;
+    if (sscanf(line.c_str() + 4, "%d %d", &x, &y) == 2 && step < 0) { lite::touched(x, y); lite::released(); answer("ok"); }
   } else if (line == "memory") {
     char b[80]; snprintf(b, sizeof(b), "free %u, largest %u, fragments %u %%", ESP.getFreeHeap(), ESP.getMaxFreeBlockSize(), ESP.getHeapFragmentation()); answer(b);
   }
