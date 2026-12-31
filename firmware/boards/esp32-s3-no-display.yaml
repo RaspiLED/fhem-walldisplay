@@ -1,0 +1,62 @@
+# ESP32-S3 without display and touch, only for tests: Wi-Fi, MQTT, updates and the self test
+# Runs on every ESP32-S3 with at least 4 MB flash, PSRAM is not used. The pages are drawn as 240 x 320 for an ILI9341 that need not be there.
+substitutions:
+  board: esp32-s3-no-display
+  zoom: 1   # texts and keys, see the Waveshare board
+
+esp32:
+  variant: esp32s3
+  board: esp32-s3-devkitc-1
+  flash_size: 4MB
+  framework:
+    type: esp-idf
+
+# Never pressed. A driver for a real touch could take open pins for touches and switch something
+touchscreen:
+  - platform: no_touch
+    id: touch
+    display: lcd
+
+binary_sensor:
+  - platform: gpio
+    id: boot_key
+    pin: {number: GPIO0, inverted: true, mode: {input: true, pullup: true}, ignore_strapping_warning: true}
+    filters: [{delayed_on: 20ms}]
+    on_click:   # hold for 5 seconds, then let go: setup page
+      - min_length: 5s
+        max_length: 60s
+        then:
+          - script.execute: enter_setup
+
+# Pins that are free on the usual ESP32-S3 boards
+spi:
+  clk_pin: GPIO12
+  mosi_pin: GPIO11
+
+output:
+  - platform: ledc
+    pin: GPIO7
+    id: backlight_pwm
+
+light:
+  - platform: monochromatic
+    output: backlight_pwm
+    name: Backlight
+    id: backlight
+    restore_mode: ALWAYS_ON
+    gamma_correct: 1   # 10 % for dimming stays visible
+
+display:
+  - platform: mipi_spi
+    id: lcd
+    model: ILI9341
+    cs_pin: GPIO10
+    dc_pin: GPIO9
+    reset_pin: GPIO8
+    data_rate: 20MHz
+    auto_clear_enabled: false
+    update_interval: never
+    invert_colors: false
+
+lvgl:
+  buffer_size: 12%   # no PSRAM
