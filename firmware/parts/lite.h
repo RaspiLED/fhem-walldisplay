@@ -1,0 +1,562 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#pragma once
+// Slim version of the room pages for chips without enough memory for LVGL (ESP8266). Speaks the same protocol as parts/rooms.h,
+// see docs/en/protocol.md. There are no widgets: page() goes through everything on the screen, once to draw it and once to
+// find the key under a finger. Names lie in one common text, so a plan needs only a few kilobytes.
+#include <algorithm>
+#include <cmath>
+#include <functional>
+#include <string>
+#include <vector>
+#include "esphome/components/display/display.h"
+#include "esphome/components/json/json_util.h"
+#include "esphome/core/hal.h"
+#include "esphome/core/log.h"
+#include "texts.h"
+
+namespace lite {
+using namespace rooms;   // only the texts
+using esphome::Color;
+using esphome::display::BaseFont;
+using esphome::display::Display;
+using esphome::display::TextAlign;
+
+static const char *const LOG = "lite";
+static const char *const FIRMWARE = "0.12.0";   // the same as in rooms.h
+static const char *board = "";
+static const int VERSION = 3, MAX_FLOORS = 10, MAX_ROOMS = 24, MAX_PER_ROOM = 16, MAX_ELEMENTS = 128, MAX_BYTES = 2048;
+static const uint32_t PENDING_MS = 30000, COLLECT_MS = 1200, ALIVE_MS = 150000, HOLD_MS = 600;
+static const int W = 240, H = 320;
+
+enum Type : uint8_t { LIGHT, SWITCH, GUARDED, SHUTTER, SHUTTER_EST, CLIMATE, CONTACT, MOTION, POWER, N_TYPES };
+static const char *const TYPE_NAMES[] = {"light", "switch", "guarded_switch", "shutter", "shutter_estimated", "climate", "contact", "motion", "power"};
+static const char *const MODES[] = {"auto", "cool", "heat", "dry", "fan"};
+
+// ---------- Plan and states ----------
+typedef uint16_t Ref;   // place in pool
+struct Element {
+  Ref name, field, device;
+  uint8_t room, type; int8_t climate = -1; bool lamp = false;
+  int8_t on = -1;        // -1 unknown, 0 off/closed, 1 on/open, 2 offline, 3 moving
+  int8_t pct = -1;
+  char move = '?';       // shutters: 'X' offline, 'o' opening, 'c' closing, '-' standing
+  float value = NAN;     // room temperature or watts
+  int32_t max_age = 0; uint32_t ts = 0;
+};
+struct Climate {   // temperatures in tenths. want_: chosen here but not confirmed yet
+  int16_t min = 180, max = 300, step = 5, target = -1, want_target = -1;
+  int8_t mode = -1, fan = -1, want_on = -1, want_mode = -1, want_fan = -1;
+  bool unsent = false; uint32_t since = 0;
+  std::vector<uint8_t> modes; std::vector<Ref> fans;
+  void forget() { want_target = want_on = want_mode = want_fan = -1; unsent = false; }
+  bool wanted() const { return want_target >= 0 || want_on >= 0 || want_mode >= 0 || want_fan >= 0; }
+};
+struct Floor { Ref id, name; };
+struct Room { Ref id, name; int8_t floor; bool here; };
+struct Plan {
+  std::string rev, pool; int8_t monitor = -1; int dim_after = 0, dim_to = 0; bool complete = false;
+  std::vector<Floor> floors; std::vector<Room> rooms; std::vector<Element> elements; std::vector<Climate> climates;
+};
+static Plan plan;
+static const char *str(Ref r) { return plan.pool.c_str() + r; }
+static Ref keep(const std::string &s) { Ref r = plan.pool.size(); plan.pool += s; plan.pool += '\0'; return r; }
+
+static std::string home_name, prefix, problem, weather, ip;
+static float outdoor = NAN;
+static bool got_state = false, wifi_ok = false, info_due = false, dirty = true;
+static int rssi = 0;
+static uint32_t last_alive = 0, incoming_since = 0;
+static int attempts = 0;
+static int64_t now_ts = 0;
+static int now_hour, now_minute, now_weekday, now_day, now_month;
+static std::function<bool(const std::string &, const std::string &)> publish;   // topic and text
+static std::function<bool()> mqtt_connected;
+static std::function<void(int)> backlight;   // percent, -1 = as before
+static std::function<void()> calibrate;      // sets up the touch again
+
+static bool is_shutter(int t) { return t == SHUTTER || t == SHUTTER_EST; }
+static bool is_readonly(int t) { return t >= CONTACT; }
+static bool stale(const Element &x) { return x.max_age > 0 && now_ts > 0 && x.ts > 0 && now_ts - x.ts > x.max_age; }
+static void request(const char *what) { publish(prefix + "/hello", what); }
+
+// ---------- Commands: always a JSON list, here with one entry ----------
+static void send(const Element &x, const std::string &fields) {
+  publish(prefix + "/command", std::string("[{\"device\":\"") + str(x.device) + "\"," + fields + "}]");
+}
+static void send_set(const Element &x, const char *v) { send(x, std::string("\"set\":\"") + v + "\""); }
+static void send_pct(const Element &x, int p) { send(x, "\"pct\":" + std::to_string(p)); }
+static void send_collected(const Element &x) {
+  Climate &c = plan.climates[x.climate]; std::string f;
+  auto add = [&f](const std::string &s) { f += (f.empty() ? "" : ",") + s; };
+  if (c.want_mode >= 0) add(std::string("\"mode\":\"") + MODES[c.want_mode] + "\"");
+  if (c.want_target >= 0) add("\"target\":" + std::to_string(c.want_target / 10) + "." + std::to_string(c.want_target % 10));
+  if (c.want_fan >= 0) add(std::string("\"fan\":\"") + str(c.fans[c.want_fan]) + "\"");
+  c.unsent = false; c.since = esphome::millis();
+  if (!f.empty()) send(x, f);
+}
+
+// ---------- What is on the screen ----------
+enum Tab { HOME, ROOMS, WATCH, STATUS };
+enum Action : uint8_t { A_NONE, A_TAB, A_FLOOR, A_ROOM, A_BACK, A_PAGE, A_UP, A_MIDDLE, A_DOWN, A_WIDE, A_MINUS, A_PLUS, A_MODE, A_FAN, A_POWER };
+static int tab = HOME, floor_ = -1, room = -1, page_nr = 0;   // floor_ -1: list of floors, room -1: list of rooms
+struct Fonts { BaseFont *text, *title, *clock, *big, *weather, *symbols, *keys; };
+static Fonts fonts;
+
+static const uint32_t WHITE = 0xFFFFFF, GREY = 0x909090, DARK = 0x383838, GREEN = 0x1B7F3A, AMBER = 0xFFC04D, BLUE = 0x1E3A5F, RED = 0xFF7060, LIGHT_GREEN = 0x5BD37A;
+static const int NAV = 280, TOP = 40, ROW = 60;   // key bar at the bottom, first line below the title, height of an element
+
+struct Finger { int x, y; };
+// it: draw. finger: find the key below it
+struct Pass {
+  Display *it; const Finger *finger;
+  Action action = A_NONE; int arg = 0; const Finger *pressed = nullptr;
+
+  void text(int x, int y, BaseFont *f, uint32_t c, const std::string &t, TextAlign a = TextAlign::TOP_LEFT) { if (it) it->print(x, y, f, Color(c), a, t.c_str()); }
+  static bool inside(const Finger *p, int x, int y, int w, int h) { return p && p->x >= x && p->x < x + w && p->y >= y && p->y < y + h; }
+  void key(int x, int y, int w, int h, uint32_t color, BaseFont *f, const std::string &t, Action a, int n, uint32_t ink = WHITE) {
+    if (inside(finger, x, y, w, h)) { action = a; arg = n; }
+    if (!it) return;
+    if (inside(pressed, x, y, w, h)) { color = WHITE; ink = 0; }
+    it->filled_rectangle(x, y, w, h, Color(color));
+    it->print(x + w / 2, y + h / 2, f, Color(ink), TextAlign::CENTER, t.c_str());
+  }
+  int width(const std::string &t, BaseFont *f) { int x, y, w, h; it->get_text_bounds(0, 0, t.c_str(), f, TextAlign::TOP_LEFT, &x, &y, &w, &h); return w; }
+  // If it is too wide, the name is shortened, never the state
+  std::string fit(std::string name, const std::string &state, int room_for) {
+    if (!it || width(name + state, fonts.text) <= room_for) return name + state;
+    do { while (!name.empty() && (name.back() & 0xC0) == 0x80) name.pop_back(); if (!name.empty()) name.pop_back(); }
+    while (!name.empty() && width(name + "…" + state, fonts.text) > room_for);
+    return name + "…" + state;
+  }
+};
+
+static std::string state_text(const Element &x) {
+  if (x.type == POWER) return std::isnan(x.value) ? "?" : number(x.value, x.value < 100 ? 1 : 0) + " W";
+  if (is_shutter(x.type)) {
+    if (x.move == 'X') return text(T_OFFLINE);
+    if (x.move == 'o') return text(T_OPENING);
+    if (x.move == 'c') return text(T_CLOSING);
+    return x.pct < 0 ? "?" : (x.type == SHUTTER_EST ? text(T_ABOUT) : "") + percent(x.pct);
+  }
+  if (x.on < 0) return is_readonly(x.type) ? text(T_UNKNOWN) : "?";
+  if (x.on == 2) return text(T_OFFLINE);
+  if (x.on == 3) return text(T_MOVING);
+  if (x.type == CONTACT) return text(x.on ? T_OPEN : T_CLOSED);
+  if (x.type == MOTION) return text(x.on ? T_MOTION : T_STILL);
+  if (x.type == LIGHT && x.on && x.pct > 0) return percent(x.pct);
+  return text(x.on ? T_ON : T_OFF);
+}
+
+static const char *icon_of(const std::string &w) {
+  static const char *const I[][2] = {{"sunny", "\uE81A"}, {"clear_night", "\uF159"}, {"partly_cloudy", "\uF172"}, {"cloudy", "\uE2BD"},
+                                     {"rain", "\uF176"}, {"snow", "\uE2CD"}, {"thunderstorm", "\uEBDB"}, {"fog", "\uE818"}};
+  for (auto &i : I) if (w == i[0]) return i[1];
+  return "";
+}
+
+// "Haus auf einen Blick", the same counting as in rooms.h
+static void page_home(Pass &p) {
+  if (!p.it) return;   // nothing to press here
+  char b[8] = "--:--";
+  if (now_ts > 0) snprintf(b, sizeof(b), "%02d:%02d", now_hour, now_minute);
+  p.text(W / 2, 4, fonts.clock, WHITE, b, TextAlign::TOP_CENTER);
+  p.text(W / 2, 64, fonts.text, WHITE, now_ts > 0 ? date(now_weekday, now_day, now_month) : text(T_WAIT_TIME), TextAlign::TOP_CENTER);
+  int y = 92;
+  const char *icon = icon_of(weather);
+  if (*icon || !std::isnan(outdoor)) {
+    if (*icon) p.text(68, y + 21, fonts.weather, WHITE, icon, TextAlign::CENTER);
+    if (!std::isnan(outdoor)) p.text(*icon ? 146 : W / 2, y + 21, fonts.big, WHITE, number(outdoor, 1) + "°", TextAlign::CENTER);
+    y += 48;
+  }
+  if (!got_state) { p.text(W / 2, 200, fonts.text, GREY, std::string(text(T_WAIT_FOR)) + " " + home_name, TextAlign::CENTER); return; }
+  enum { LAMPS, DEVICES, SHUTTERS, CLIMATES, GROUPS };
+  static const char *const ICON[GROUPS] = {"\uE0F0", "\uE63C", "\uEC12", "\uE1FF"};
+  static const Text NONE_T[GROUPS] = {T_LIGHTS_OFF, T_DEVICES_OFF, T_SHUTTERS_CLOSED, T_CLIMATE_OFF}, ONE_T[GROUPS] = {T_LIGHT_ON, T_DEVICE_ON, T_SHUTTER_OPEN, T_CLIMATE_ON},
+                    MANY_T[GROUPS] = {T_LIGHTS_ON, T_DEVICES_ON, T_SHUTTERS_OPEN, T_CLIMATES_ON}, NAME_T[GROUPS] = {T_LIGHTS_N, T_DEVICES_N, T_SHUTTERS_N, T_CLIMATE};
+  uint8_t total[GROUPS] = {}, on[GROUPS] = {}, unknown[GROUPS] = {};
+  for (auto &x : plan.elements) {
+    if (is_readonly(x.type)) continue;
+    int g = is_shutter(x.type) ? SHUTTERS : x.type == CLIMATE ? CLIMATES : x.lamp ? LAMPS : DEVICES;
+    total[g]++;
+    int s = g != SHUTTERS ? x.on : x.move == 'X' ? -1 : x.on >= 0 ? x.on : x.pct >= 0 ? x.pct > 0 : -1;
+    if (s < 0) unknown[g]++; else if (s == 1) on[g]++;
+  }
+  auto line = [&](const char *i, bool active, uint32_t c, const std::string &t) {
+    if (y > NAV - 24) return;
+    p.text(10, y, fonts.symbols, active ? AMBER : GREY, i); p.text(42, y + 1, fonts.text, c, t); y += 26;
+  };
+  for (int g = 0; g < GROUPS; g++) {
+    if (!total[g]) continue;
+    bool open = !on[g] && unknown[g];
+    line(ICON[g], on[g] > 0, open ? GREY : WHITE,
+         open ? std::string(text(NAME_T[g])) + " ?" : on[g] > 1 ? std::to_string(on[g]) + " " + text(MANY_T[g]) : text(on[g] ? ONE_T[g] : NONE_T[g]));
+  }
+  // Doors and gates, open ones first, then power
+  for (int turn = 0; turn < 3; turn++) for (auto &x : plan.elements) {
+    if (x.type != CONTACT && x.type != POWER) continue;
+    bool open = x.type == CONTACT && (x.on == 1 || x.on == 3), old = stale(x) || (x.type == CONTACT ? x.on < 0 || x.on == 2 : std::isnan(x.value));
+    if ((x.type == POWER ? 2 : open ? 0 : 1) != turn || y > NAV - 24) continue;
+    line(x.type == POWER ? "\uEA0B" : "\uEFFC", open && !old, old ? GREY : open ? AMBER : WHITE, p.fit(str(x.name), " " + state_text(x), W - 50));
+  }
+}
+
+static void title(Pass &p, const std::string &t, bool back, int pages) {
+  p.text(W / 2, 20, fonts.title, WHITE, t, TextAlign::CENTER);
+  if (back) p.key(0, 0, 44, 36, 0, fonts.keys, "\uE5C4", A_BACK, 0);
+  if (pages > 1) p.key(W - 44, 0, 44, 36, 0, fonts.keys, "\uE5D3", A_PAGE, pages);
+}
+
+static void page_list(Pass &p) {
+  static const int PER_PAGE = 5;
+  bool floors = floor_ < 0 && !plan.floors.empty();
+  int n = 0, first = page_nr * PER_PAGE;
+  auto entry = [&](const char *t, Action a, int i) {
+    if (n >= first && n < first + PER_PAGE) p.key(8, TOP + (n - first) * 47, W - 16, 42, DARK, fonts.text, t, a, i);
+    n++;
+  };
+  if (!plan.complete) {}
+  else if (floors) for (int f = 0; f < (int) plan.floors.size(); f++) entry(str(plan.floors[f].name), A_FLOOR, f);
+  else for (int r = 0; r < (int) plan.rooms.size(); r++) if (plan.rooms[r].floor == std::max(0, floor_)) entry(str(plan.rooms[r].name), A_ROOM, r);
+  title(p, plan.complete ? floor_ >= 0 ? str(plan.floors[floor_].name) : text(floors ? T_FLOORS : T_ROOMS) : std::string(text(T_WAIT_FOR)) + " " + home_name,
+        floor_ >= 0, (n + PER_PAGE - 1) / PER_PAGE);
+}
+
+static void page_climate(Pass &p, int e, int y) {
+  const Element &x = plan.elements[e]; const Climate &c = plan.climates[x.climate];
+  bool known = x.on == 0 || x.on == 1;
+  int on = c.want_on >= 0 ? c.want_on : x.on, mode = c.want_mode >= 0 ? c.want_mode : c.mode, fan = c.want_fan >= 0 ? c.want_fan : c.fan, target = c.want_target >= 0 ? c.want_target : c.target;
+  auto wait = [](int v) { return v >= 0 ? " …" : ""; };
+  p.key(8, y, W - 16, 40, on == 1 ? GREEN : DARK, fonts.text, p.fit(str(x.name), std::string(": ") + (on < 0 ? "?" : on == 2 ? text(T_OFFLINE) : text(on ? T_ON : T_OFF)) + wait(c.want_on), W - 30), A_POWER, e);
+  p.text(W / 2, y + 45, fonts.text, GREY, std::string(text(T_ROOM_TEMP)) + ": " + (known && !std::isnan(x.value) ? number(x.value, 1) + " °C" : "?"), TextAlign::TOP_CENTER);
+  p.key(8, y + 68, 64, 48, DARK, fonts.keys, "\uE15B", A_MINUS, e);
+  p.text(W / 2, y + 92, fonts.big, WHITE, known && target >= 0 ? number(target / 10.0f, 1) + "°" : "?", TextAlign::CENTER);
+  p.key(W - 72, y + 68, 64, 48, DARK, fonts.keys, "\uE145", A_PLUS, e);
+  static const Text MODE_T[] = {T_AUTO, T_COOL, T_HEAT, T_DRY, T_FAN_ONLY};
+  p.key(8, y + 122, W - 16, 40, DARK, fonts.text, std::string(text(T_MODE)) + ": " + (known && mode >= 0 ? text(MODE_T[mode]) : "?") + wait(c.want_mode), A_MODE, e);
+  const char *f = known && fan >= 0 ? str(c.fans[fan]) : "?";
+  p.key(8, y + 168, W - 16, 40, DARK, fonts.text, std::string(text(T_FAN)) + ": " + (!strcmp(f, "auto") ? text(T_FAN_AUTO) : f) + wait(c.want_fan), A_FAN, e);
+}
+
+static void page_room(Pass &p, int r, bool back) {
+  // A climate device has a page of its own, otherwise four elements fit on one, seven of the read-only ones
+  int y = TOP, nr = 0, used = 0;
+  for (int e = 0; e < (int) plan.elements.size(); e++) {
+    const Element &x = plan.elements[e];
+    if (x.room != r) continue;
+    int h = x.type == CLIMATE ? NAV - TOP : is_readonly(x.type) ? 34 : ROW;
+    if (used && y + h > NAV) { nr++; y = TOP; }
+    used++;
+    int top = y; y += h;
+    if (nr != page_nr) continue;
+    if (x.type == CLIMATE) { page_climate(p, e, top); continue; }
+    if (is_readonly(x.type)) {
+      uint32_t c = stale(x) || (x.type == POWER ? std::isnan(x.value) : x.on < 0 || x.on == 2) ? GREY : x.type != POWER && x.on ? AMBER : WHITE;
+      if (!p.it) continue;
+      std::string s = state_text(x); int w = p.width(s, fonts.text);
+      p.text(8, top + 6, fonts.text, GREY, p.fit(str(x.name), "", W - 26 - w)); p.text(W - 8 - w, top + 6, fonts.text, c, s);
+      continue;
+    }
+    bool on = !is_shutter(x.type) && x.on == 1;
+    std::string t = p.fit(str(x.name), ": " + state_text(x), W - 20);
+    if (x.type == SWITCH || x.type == GUARDED) { p.key(8, top + 6, W - 16, 48, on ? GREEN : DARK, fonts.text, t, A_WIDE, e); continue; }
+    p.text(8, top, fonts.text, WHITE, t);
+    p.key(8, top + 20, 70, 36, DARK, fonts.keys, "\uE316", A_UP, e);
+    p.key(85, top + 20, 70, 36, on ? AMBER : DARK, fonts.keys, is_shutter(x.type) ? "\uE047" : "\uE8AC", A_MIDDLE, e, on ? 0 : WHITE);
+    p.key(162, top + 20, 70, 36, DARK, fonts.keys, "\uE313", A_DOWN, e);
+  }
+  title(p, r == plan.monitor ? text(T_MONITOR) : str(plan.rooms[r].name), back, nr + 1);
+}
+
+static void page_status(Pass &p) {
+  title(p, "Status", false, 1);
+  int y = TOP + 6;
+  auto line = [&](const std::string &name, bool ok, const std::string &t) { p.text(8, y, fonts.text, ok ? LIGHT_GREEN : RED, name + ": " + t); y += 28; };
+  bool m = mqtt_connected(), home = m && last_alive && esphome::millis() - last_alive < ALIVE_MS;
+  line("IP", wifi_ok, wifi_ok ? ip : "-");
+  line(text(T_WIFI), wifi_ok, wifi_ok ? std::to_string(rssi) + " dBm" : text(T_DISCONNECTED));
+  line("MQTT", m, text(m ? T_CONNECTED : T_DISCONNECTED));
+  line(home_name, home, text(home ? T_CONNECTED : T_NO_ANSWER));
+  line("Version", true, std::string(FIRMWARE) + " (ESP8266)");
+  if (!problem.empty()) line(text(T_REJECTED), false, problem);
+  else line(text(T_PLAN), plan.complete, plan.complete ? std::to_string(plan.rooms.size() - (plan.monitor >= 0)) + " " + text(T_ROOMS_N) : text(T_NONE));
+}
+
+static void page(Pass &p) {
+  if (tab == HOME) page_home(p);
+  else if (tab == STATUS) page_status(p);
+  else if (tab == WATCH && plan.complete && plan.monitor >= 0) page_room(p, plan.monitor, false);
+  else if (tab == ROOMS && plan.complete && room >= 0) page_room(p, room, true);
+  else page_list(p);
+  static const char *const ICON[] = {"\uE88A", "\uE241", "\uE8F4", "\uE88E"};   // home, list, eye, info
+  bool watch = plan.complete && plan.monitor >= 0;
+  int n = watch ? 4 : 3, i = 0;
+  for (int t = HOME; t <= STATUS; t++) if (t != WATCH || watch) { p.key(i * W / n, NAV + 2, W / n - 1, H - NAV - 2, t == tab ? BLUE : 0x181818, fonts.keys, ICON[t], A_TAB, t); i++; }
+}
+
+// ---------- Touch ----------
+static Finger down_at; static bool down = false, held = false;
+static uint32_t down_since = 0, last_touch = 0; static bool dimmed = false, only_wakes = false;
+
+static void act(Action a, int n, bool hold) {
+  if (a == A_NONE) return;
+  if (a < A_UP) {
+    if (hold) return;
+    if (a == A_TAB) { tab = n; floor_ = room = -1; page_nr = 0; }
+    if (a == A_FLOOR) {   // a floor with one room opens it directly
+      int hit = -1, count = 0;
+      for (int r = 0; r < (int) plan.rooms.size(); r++) if (plan.rooms[r].floor == n) { hit = r; count++; }
+      page_nr = 0;
+      if (count == 1) room = hit; else floor_ = n;
+    }
+    if (a == A_ROOM) { room = n; page_nr = 0; }
+    if (a == A_BACK) { page_nr = 0; if (room >= 0) room = -1; else floor_ = -1; }
+    if (a == A_PAGE) page_nr = (page_nr + 1) % n;
+    return;
+  }
+  if (n >= (int) plan.elements.size()) return;
+  Element &x = plan.elements[n];
+  if (is_readonly(x.type)) return;
+  if (is_shutter(x.type)) { if (!hold) send_set(x, a == A_UP ? "open" : a == A_MIDDLE ? "stop" : "close"); return; }
+  if (x.on != 0 && x.on != 1) return;   // unknown or offline: switch nothing
+  if (a == A_WIDE) {
+    if (x.type == GUARDED ? (hold ? x.on == 1 : x.on == 0) : !hold) send_set(x, x.on ? "off" : "on");
+    return;
+  }
+  if (hold) return;
+  if (a == A_MIDDLE) send_set(x, x.on ? "off" : "on");
+  if (a == A_UP) { if (!x.on) send_set(x, "on"); else send_pct(x, x.pct < 0 ? 100 : std::min(100, (x.pct / 20 + 1) * 20)); }
+  if (a == A_DOWN && x.on && (x.pct < 0 || x.pct > 5)) send_pct(x, x.pct < 0 ? 50 : std::max(5, (x.pct - 1) / 20 * 20));
+  if (a < A_MINUS || x.climate < 0) return;
+  Climate &c = plan.climates[x.climate];
+  if (a == A_POWER) {
+    if (c.want_on >= 0) return;
+    c.want_on = !x.on; c.since = esphome::millis(); send_set(x, c.want_on ? "on" : "off"); return;
+  }
+  if (a == A_MINUS || a == A_PLUS) {
+    int t = c.want_target >= 0 ? c.want_target : c.target;
+    if (t < 0) return;
+    c.want_target = std::clamp<int>(t + (a == A_MINUS ? -c.step : c.step), c.min, c.max);
+  }
+  if (a == A_MODE) {
+    if (c.modes.empty()) return;
+    int now = c.want_mode >= 0 ? c.want_mode : c.mode, i = 0;
+    for (int j = 0; j < (int) c.modes.size(); j++) if (c.modes[j] == now) i = (j + 1) % c.modes.size();
+    c.want_mode = c.modes[i];
+  }
+  if (a == A_FAN) { if (c.fans.empty()) return; c.want_fan = ((c.want_fan >= 0 ? c.want_fan : c.fan) + 1) % c.fans.size(); }
+  c.unsent = true; c.since = esphome::millis();
+}
+
+static void press(bool hold) {
+  Pass p{nullptr, &down_at}; page(p);
+  act(p.action, p.arg, hold);
+  dirty = true;
+}
+static void touched(int x, int y) {
+  last_touch = esphome::millis();
+  if (down) return;
+  down = true; held = false; down_at = {x, y}; down_since = last_touch;
+  only_wakes = dimmed;   // the first touch on a dark display switches nothing
+  if (dimmed) { dimmed = false; backlight(-1); }
+  else dirty = true;
+}
+static void released() {
+  if (!down) return;
+  down = false;
+  if (!held && !only_wakes) press(false);
+  dirty = true;
+}
+
+// ---------- Reading the plan ----------
+static bool good(const std::string &s, size_t max, const char *more, bool upper) {
+  if (s.empty() || s.size() > max) return false;
+  for (char c : s) if (!((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || (upper && c >= 'A' && c <= 'Z') || strchr(more, c))) return false;
+  return true;
+}
+static bool read_name(JsonVariant v, std::string &n) {   // only the language of the plan is kept
+  if (v.is<const char *>()) n = v.as<const char *>();
+  else { n = v[lang == DE ? "de" : "en"] | ""; if (n.empty()) n = v[lang == DE ? "en" : "de"] | ""; }
+  int count = 0;
+  for (char c : n) { if ((unsigned char) c < 0x20) return false; if ((c & 0xC0) != 0x80) count++; }
+  return count >= 1 && count <= 20;
+}
+static void drop_plan(const std::string &why) {
+  if (!why.empty()) ESP_LOGW(LOG, "Plan rejected: %s", why.c_str());
+  plan = Plan(); problem = why; incoming_since = 0; got_state = false; floor_ = room = -1; page_nr = 0; dirty = true;
+}
+
+// There is only room for one plan, so a new one replaces the old one at once
+static std::string read_overview(const std::string &t) {
+  JsonDocument doc = esphome::json::parse_json(t); JsonObject x = doc.as<JsonObject>();
+  if (x.isNull()) return "JSON";
+  if ((x["v"] | 0) != VERSION) return "version";
+  std::string rev = x["rev"] | "", l = x["lang"] | "", n;
+  if (rev.empty() || rev.size() > 16) return "rev";
+  if (l != "de" && l != "en") return "lang";
+  if (plan.complete && rev == plan.rev) return "";
+  drop_plan(""); plan.rev = rev; lang = l == "de" ? DE : EN;
+  JsonArray floors = x["floors"].as<JsonArray>(), list = x["rooms"].as<JsonArray>();
+  if (floors.size() > MAX_FLOORS || list.size() > MAX_ROOMS) return "too many";
+  plan.floors.reserve(floors.size()); plan.rooms.reserve(list.size() + 1);
+  for (JsonObject o : floors) {
+    std::string id = o["id"] | "";
+    if (!good(id, 12, "_", false) || !read_name(o["name"], n)) return "floor";
+    Ref a = keep(id); plan.floors.push_back({a, keep(n)});
+  }
+  JsonObject d = x["dim"].as<JsonObject>();
+  if (!d.isNull()) {
+    plan.dim_after = d["after"] | 0; plan.dim_to = d["to"] | 0;
+    if (plan.dim_after < 0 || plan.dim_after > 86400 || plan.dim_to < 0 || plan.dim_to > 100) return "dim";
+    if (plan.dim_after) plan.dim_after = std::max(plan.dim_after, 5);
+  }
+  for (JsonObject o : list) {
+    std::string id = o["id"] | "", f = o["floor"] | ""; int8_t fl = plan.floors.empty() && f.empty() ? 0 : -1;
+    for (int i = 0; i < (int) plan.floors.size(); i++) if (f == str(plan.floors[i].id)) fl = i;
+    for (auto &r : plan.rooms) if (id == str(r.id)) return "room twice";
+    if (!good(id, 12, "_", false) || id == "monitor" || id == "weather" || !read_name(o["name"], n) || fl < 0) return "room";
+    Ref a = keep(id); plan.rooms.push_back({a, keep(n), fl, false});
+  }
+  if (plan.rooms.empty()) return "no rooms";
+  if (x["monitor"] | false) { plan.monitor = plan.rooms.size(); Ref a = keep("monitor"); plan.rooms.push_back({a, a, -1, false}); }
+  incoming_since = esphome::millis() | 1;
+  return "";
+}
+
+static std::string read_room(int r, const std::string &t) {
+  JsonDocument doc = esphome::json::parse_json(t); JsonObject x = doc.as<JsonObject>();
+  if (x.isNull()) return "JSON";
+  if ((x["v"] | 0) != VERSION) return "version";
+  if (plan.rev != (x["rev"] | "")) return "";   // belongs to another plan
+  JsonArray list = x["elements"].as<JsonArray>();
+  if (list.size() > MAX_PER_ROOM || plan.elements.size() + list.size() > MAX_ELEMENTS) return "too many";
+  for (JsonObject o : list) {
+    std::string type = o["type"] | "", field = o["field"] | "", device = o["device"] | "", n; Element e{};
+    int k = 0;
+    while (k < N_TYPES && type != TYPE_NAMES[k]) k++;
+    if (k == N_TYPES) { ESP_LOGW(LOG, "Unknown type"); continue; }
+    e.type = k; e.room = r;
+    if (is_readonly(k) != (r == plan.monitor)) return "wrong place";
+    if (!good(field, 16, "_", false) || !read_name(o["name"], n) || (!is_readonly(k) && !good(device, 40, "_.-", true))) return "element";
+    e.name = keep(n); e.field = keep(field); e.device = is_readonly(k) ? 0 : keep(device);
+    e.max_age = std::max(0, o["max_age"] | 0); e.lamp = k == LIGHT || (o["lamp"] | false);
+    if (k == CLIMATE) {
+      Climate c;
+      auto tenths = [&](const char *f, int otherwise) { return (int16_t) lroundf((o[f] | otherwise / 10.0f) * 10); };
+      c.min = tenths("min", 180); c.max = tenths("max", 300); c.step = tenths("step", 5);
+      if (c.min < 0 || c.max > 500 || c.min >= c.max || c.step < 1 || c.step > 50) return "climate";
+      for (int m = 0; m < 5; m++) {
+        bool there = o["modes"].isNull();
+        for (JsonVariant v : o["modes"].as<JsonArray>()) there = there || !strcmp(v | "", MODES[m]);
+        if (there) c.modes.push_back(m);
+      }
+      if (o["fans"].isNull()) for (const char *f : {"auto", "1", "2", "3", "4"}) c.fans.push_back(keep(f));
+      else for (JsonVariant v : o["fans"].as<JsonArray>()) { std::string f = v | ""; if (!good(f, 12, "_", true) || c.fans.size() >= 10) return "fans"; c.fans.push_back(keep(f)); }
+      e.climate = plan.climates.size(); plan.climates.push_back(c);
+    }
+    plan.elements.push_back(e);
+  }
+  plan.rooms[r].here = true;
+  return "";
+}
+
+// ---------- States ----------
+static void on_state(const std::string &id, const std::string &t) {
+  JsonDocument doc = esphome::json::parse_json(t); JsonObject x = doc.as<JsonObject>();
+  if (x.isNull()) return;
+  dirty = true;
+  if (id == "weather") { weather = x["weather"] | ""; outdoor = x["outdoor_temp"] | NAN; return; }
+  if (!plan.complete) return;
+  char f[32];
+  for (auto &e : plan.elements) {
+    if (id != str(plan.rooms[e.room].id)) continue;
+    auto of = [&](const char *more) { snprintf(f, sizeof(f), "%s%s", str(e.field), more); return x[(const char *) f]; };
+    std::string s = of("") | ""; int pct = of("_pct") | -1;
+    e.pct = std::clamp(pct, -1, 100); e.ts = of("_ts") | 0u;
+    if (is_shutter(e.type)) {
+      e.on = s == "open" ? 1 : s == "closed" ? 0 : -1;
+      e.move = s == "offline" ? 'X' : s == "opening" ? 'o' : s == "closing" ? 'c' : '-';
+    } else if (e.type == POWER) e.value = of("") | NAN;
+    else e.on = s == "offline" ? 2 : e.type == CONTACT ? (s == "open" ? 1 : s == "closed" ? 0 : s == "moving" ? 3 : -1) : (s == "on" ? 1 : s == "off" ? 0 : -1);
+    if (e.climate >= 0) {
+      Climate &c = plan.climates[e.climate]; c.mode = c.fan = -1;
+      std::string m = of("_mode") | "", w = of("_fan") | "";
+      for (int i = 0; i < 5; i++) if (m == MODES[i]) c.mode = i;
+      for (int i = 0; i < (int) c.fans.size(); i++) if (w == str(c.fans[i])) c.fan = i;
+      float g = of("_target") | NAN; c.target = g > 0 && g < 50 ? lroundf(g * 10) : -1;
+      e.value = of("_temp") | NAN;
+      if (e.on < 0 || e.on == 2) c.forget();
+      if (c.want_on == e.on) c.want_on = -1;
+      if (!c.unsent) { if (c.want_mode == c.mode) c.want_mode = -1; if (c.want_fan == c.fan) c.want_fan = -1; if (c.want_target == c.target) c.want_target = -1; }
+    }
+  }
+  got_state = true;
+}
+
+static void on_message(const std::string &topic, const std::string &t) {
+  std::string rest = topic.substr(std::min(topic.size(), prefix.size() + 1)), bad;
+  if (t.size() > MAX_BYTES) return;
+  if (rest == "plan") {
+    bad = read_overview(t);
+  } else if (rest.rfind("plan/", 0) == 0) {
+    if (!incoming_since) return;
+    bool all = true;
+    for (int r = 0; r < (int) plan.rooms.size() && bad.empty(); r++) {
+      if (!plan.rooms[r].here && rest.compare(5, std::string::npos, str(plan.rooms[r].id)) == 0) bad = read_room(r, t);
+      all = all && plan.rooms[r].here;
+    }
+    if (all && bad.empty()) {
+      std::stable_sort(plan.elements.begin(), plan.elements.end(), [](const Element &a, const Element &b) { return a.room < b.room; });
+      plan.complete = true; incoming_since = 0; attempts = 0; dirty = true;
+      ESP_LOGI(LOG, "Plan complete, %u elements, %u bytes of texts", (unsigned) plan.elements.size(), (unsigned) plan.pool.size());
+      request("state");
+    }
+  } else if (rest.rfind("state/", 0) == 0) on_state(rest.substr(6), t);
+  else if (rest == "alive") last_alive = esphome::millis() | 1;
+  if (!bad.empty()) drop_plan(bad);
+}
+
+static void connected() { attempts = 0; info_due = true; dirty = true; request("all"); }
+static void disconnected() {
+  for (auto &e : plan.elements) { e.on = e.pct = -1; e.move = '?'; e.value = NAN; e.ts = 0; }
+  for (auto &c : plan.climates) { c.forget(); c.mode = c.fan = c.target = -1; }
+  got_state = false; last_alive = 0; weather.clear(); outdoor = NAN; dirty = true;
+}
+
+// Often
+static void loop() {
+  uint32_t now = esphome::millis();
+  if (down && !held && !only_wakes && now - down_since >= HOLD_MS) { held = true; press(true); }
+  if (down && now - down_since >= 10000) { down_since = now; if (calibrate) calibrate(); }
+  for (auto &x : plan.elements) {
+    if (x.climate < 0) continue;
+    Climate &c = plan.climates[x.climate];
+    if (c.unsent && now - c.since >= COLLECT_MS) send_collected(x);
+    else if (!c.unsent && c.wanted() && now - c.since >= PENDING_MS) { c.forget(); dirty = true; }
+  }
+}
+// Once per second. weekday 0 = Sunday, ts = 0 while the clock is not set
+static void tick(int64_t ts, int hour, int minute, int weekday, int day, int month, bool wifi, const std::string &address, int signal) {
+  if ((ts > 0) != (now_ts > 0) || minute != now_minute || wifi != wifi_ok || address != ip) dirty = true;
+  static int count = 0;
+  if (++count % 5 == 0 && tab == STATUS) dirty = true;
+  now_ts = ts; now_hour = hour; now_minute = minute; now_weekday = weekday; now_day = day; now_month = month; wifi_ok = wifi; ip = address; rssi = signal;
+  uint32_t now = esphome::millis();
+  if (!plan.dim_after && dimmed) { dimmed = false; backlight(-1); }
+  if (plan.dim_after && !dimmed && !down && now - last_touch >= (uint32_t) plan.dim_after * 1000) { dimmed = true; backlight(plan.dim_to); }
+  if (info_due && !ip.empty() && mqtt_connected()) {
+    info_due = false;
+    publish(prefix + "/info", "{\"ip\":\"" + ip + "\",\"version\":\"" + FIRMWARE + "\",\"board\":\"" + board + "\",\"debug\":false,\"minutes_left\":0}");
+  }
+  if (incoming_since && now - incoming_since >= 15000) {
+    if (++attempts > 3) { drop_plan("incomplete"); return; }
+    incoming_since = now | 1; request("all");
+  }
+}
+
+static void draw(Display &it) {
+  Pass p{&it, nullptr};
+  if (down && !only_wakes) p.pressed = &down_at;
+  page(p);
+}
+
+}  // namespace lite

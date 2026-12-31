@@ -1,0 +1,73 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Instead of common.yaml for the ESP8266, which has too little memory for LVGL: own slim pages (parts/lite.h) with the same protocol.
+# MQTT comes from the library PubSubClient, because it takes one message after the other and so needs less memory than ESPHome's.
+esphome:
+  name: ${device_name}
+  friendly_name: ${friendly_name}
+  name_add_mac_suffix: true
+  libraries: ["knolleary/PubSubClient@2.8"]
+  includes: [parts/texts.h, parts/settings.h, parts/touch_math.h, parts/pico_mqtt.h, parts/lite.h, parts/lite_setup.h]
+  on_boot:
+    - priority: 600
+      then:
+        - lambda: |-
+            const char *built_in[settings::COUNT] = {"", "", "", "1883", "", "", "wall_display", "wall-display", "FHEM", "", "", "${language}", "", "", "0", "", ""};
+            for (int i = 0; i < settings::COUNT; i++) settings::v[i] = built_in[i];
+            lite::board = "${board}";
+            lite::fonts = {id(font_text), id(font_title), id(font_clock), id(font_big), id(font_weather), id(font_symbols), id(font_keys)};
+            lite::backlight = [](int percent) {
+              auto c = id(backlight)->make_call();
+              c.set_state(percent != 0); if (percent) c.set_brightness(percent < 0 ? 1 : percent / 100.0f);
+              c.set_transition_length(0); c.set_save(false); c.perform();
+            };
+            lite::calibrate = []() { lite_setup::start_touch(id(touch), true); };
+            lite_setup::apply(id(updates));
+    - priority: -200
+      then:
+        - lambda: lite_setup::start_touch(id(touch), false); lite_setup::start_wifi();
+
+packages:
+  pages: !include lite-pages.yaml
+
+esp8266:
+  board: ${chip_board}
+  restore_from_flash: false
+
+logger:
+  level: INFO
+
+json:
+
+wifi:
+  enable_on_boot: false
+  networks: [{ssid: "not-set-up", password: "not-set-up"}]
+  power_save_mode: none
+
+ota:
+  - platform: esphome
+    id: updates
+    password: ""
+
+time:
+  - platform: sntp
+    id: clock_time
+    timezone: ${timezone}
+
+text_sensor:
+  - platform: wifi_info
+    ip_address: {id: ip, internal: true}
+
+interval:
+  - interval: 20ms
+    then:
+      - lambda: |-
+          lite_setup::loop();
+          if (lite::dirty && !lite_setup::receiving) { lite::dirty = false; id(lcd).update(); }
+  - interval: 1s
+    then:
+      - lambda: |-
+          auto t = id(clock_time).now();
+          auto *w = wifi::global_wifi_component;
+          bool ok = w->is_connected();
+          lite::tick(t.is_valid() ? (int64_t) t.timestamp : 0, t.hour, t.minute, t.day_of_week - 1, t.day_of_month, t.month,
+                     ok, id(ip).state, ok ? w->wifi_rssi() : 0);

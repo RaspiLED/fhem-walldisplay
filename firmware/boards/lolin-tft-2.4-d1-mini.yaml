@@ -1,0 +1,55 @@
+# LOLIN (Wemos) D1 mini with ESP8266 and the LOLIN TFT-2.4 Touch Shield plugged on: ILI9341 display 240 x 320, XPT2046 touch, 4 MB flash
+# Belongs to esp8266-common.yaml, not to common.yaml.
+substitutions:
+  board: lolin-tft-2.4-d1-mini
+  chip_board: d1_mini
+
+spi:
+  clk_pin: GPIO14    # D5
+  mosi_pin: GPIO13   # D7
+  miso_pin: GPIO12   # D6
+
+output:
+  # From the factory the backlight is not connected to a pin and always on. Dimming only works if TFT-LED on the back of the shield is soldered to D1
+  - platform: esp8266_pwm
+    pin: GPIO5
+    id: backlight_pwm
+
+light:
+  - platform: monochromatic
+    output: backlight_pwm
+    name: Backlight
+    id: backlight
+    restore_mode: ALWAYS_ON
+    gamma_correct: 1
+
+display:
+  - platform: mipi_spi
+    id: lcd
+    model: ILI9341
+    cs_pin: GPIO16                                           # D0
+    dc_pin: GPIO15 # D8
+    # The reset of the display hangs on the reset of the D1 mini
+    data_rate: 40MHz
+    color_depth: 8bit
+    buffer_size: 12%
+    invert_colors: false
+    update_interval: never
+    lambda: lite_setup::draw(it);
+
+touchscreen:
+  - platform: xpt2046
+    id: touch
+    display: lcd
+    cs_pin: GPIO0  # D3
+    update_interval: 50ms
+    threshold: 400
+    # Until the touch has been set up on the display
+    calibration: {x_min: 280, x_max: 3860, y_min: 340, y_max: 3860}
+    on_update:
+      - lambda: |-
+          if (touches.empty()) return;
+          auto &t = touches[0];
+          if (lite_setup::step >= 0) lite_setup::sample(true, t.x_raw, t.y_raw); else lite::touched(t.x, t.y);
+    on_release:
+      - lambda: if (lite_setup::step >= 0) lite_setup::sample(false, 0, 0); else lite::released();

@@ -1,0 +1,11 @@
+# The ready-made slim firmware for the ESP8266: contains no data of any house, everything is entered over USB (docs/setup/index.html).
+substitutions:
+  board: lolin-tft-2.4-d1-mini
+  device_name: wall-display
+  friendly_name: Wall Display
+  language: de
+  timezone: Europe/Berlin
+
+packages:
+  common: !include esp8266-common.yaml
+  board: !include boards/${board}.yaml
