@@ -1233,7 +1233,7 @@ sub WallDisplay_Set {
   if ($cmd eq "otaPassword") {
     return "Usage: set $name otaPassword <password> | off" if !@a;
     my $err = setKeyValue("WallDisplay_ota_$name", "@a" eq "off" ? undef : "@a");
-    return $err ? "Cannot save the password: $err" : undef;
+    return ($err ? "Cannot save the password: $err" : undef, 1);   # 1: no event, it would contain the password
   }
   return "Unknown argument $cmd, choose one of debug:on,off ota otaPassword press selftest update:noArg";
 }
@@ -1295,7 +1295,7 @@ define Panel WallDisplay Display_MQTT</pre>
         Needs a password for updates on the display, <code>otaPassword</code>, the reading info_ip and IO::Socket::SSL in Perl. Firmware before 0.11.0 does not tell its board, name it then:
         <code>set &lt;name&gt; ota waveshare-esp32-c6-touch-lcd-1.47</code>. Leave the display alone for 90 seconds afterwards.
         Result: readings ota (running, restarting, ok, current, failed) and otaInfo.</li>
-    <li><a id="WallDisplay-set-otaPassword"></a>otaPassword &lt;password&gt; | off<br>The password for updates that was entered on the display. It is saved in FHEM, but not in the configuration.</li>
+    <li><a id="WallDisplay-set-otaPassword"></a>otaPassword &lt;password&gt; | off<br>The password for updates that was entered on the display. It is saved in FHEM, but neither in the configuration nor in an event. With <code>global verbose 5</code> FHEM logs every command, this one, too. Avoid [ ] { } in it, FHEM may replace them.</li>
     <li><a id="WallDisplay-set-selftest"></a>selftest [&lt;device&gt;]<br>Without a device the display presses all its keys itself and reports states, texts and
         commands. Everything is compared with FHEM, nothing is switched. This takes about a minute, meanwhile the display shows a red frame.
         With a device this light or switch is <b>really switched</b> over and back by pressing its key on the display. Guarded devices are refused.
@@ -1410,7 +1410,7 @@ define Panel WallDisplay Display_MQTT</pre>
         Braucht ein Passwort f&uuml;r Updates auf dem Display, <code>otaPassword</code>, das Reading info_ip und IO::Socket::SSL in Perl. Firmware vor 0.11.0 nennt ihr Board nicht, dann geh&ouml;rt es dazu:
         <code>set &lt;Name&gt; ota waveshare-esp32-c6-touch-lcd-1.47</code>. Danach das Display 90 Sekunden in Ruhe lassen.
         Ergebnis: Readings ota (running, restarting, ok, current, failed) und otaInfo.</li>
-    <li><a id="WallDisplay-set-otaPassword"></a>otaPassword &lt;Passwort&gt; | off<br>Das Passwort f&uuml;r Updates, das auf dem Display eingetragen ist. Es wird in FHEM gespeichert, aber nicht in der Konfiguration.</li>
+    <li><a id="WallDisplay-set-otaPassword"></a>otaPassword &lt;Passwort&gt; | off<br>Das Passwort f&uuml;r Updates, das auf dem Display eingetragen ist. Es wird in FHEM gespeichert, steht aber weder in der Konfiguration noch in einem Ereignis. Mit <code>global verbose 5</code> schreibt FHEM jeden Befehl ins Log, auch diesen. [ ] { } darin vermeiden, FHEM ersetzt sie unter Umst&auml;nden.</li>
     <li><a id="WallDisplay-set-selftest"></a>selftest [&lt;Ger&auml;t&gt;]<br>Ohne Ger&auml;t dr&uuml;ckt das Display alle seine Tasten selbst und meldet Zust&auml;nde, Texte und Befehle.
         FHEM vergleicht alles, es wird nichts geschaltet. Das dauert etwa eine Minute, dabei hat das Display einen roten Rahmen.
         Mit Ger&auml;t wird dieses Licht oder dieser Schalter &uuml;ber die Taste am Display <b>wirklich</b> einmal um- und zur&uuml;ckgeschaltet. Gesch&uuml;tzte Ger&auml;te werden abgelehnt.
