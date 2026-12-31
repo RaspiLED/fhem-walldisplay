@@ -1,4 +1,4 @@
-2026-12-31 board esp32-s3-no-display: any ESP32-S3 without display and touch as a test device
+2026-12-31 firmware 0.11.1: board esp32-s3-no-display, any ESP32-S3 without display and touch as a test device
 2026-12-31 1.4.0 set ota: FHEM fetches the firmware from GitHub and installs it on the display over Wi-Fi
 2026-12-31 boards WT32-SC01 Plus and Pico-ResTouch-LCD-3.5 with Raspberry Pi Pico W by JoWiemann (not tested on real boards yet)
 2026-12-31 help of 98_WallDisplay.pm and guides completed: readings, limits, help for displayRoom, displayName, displayOptions and displayMonitor, MQTT without a password
