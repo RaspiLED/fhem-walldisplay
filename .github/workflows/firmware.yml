@@ -22,6 +22,7 @@ jobs:
           - az-touch-esp32
           - esp32-tft-combiner
           - wt32-sc01-plus
+          - esp32-s3-no-display
     env:
       BOARD: ${{ matrix.board }}
     steps:

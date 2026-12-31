@@ -48,7 +48,7 @@ If autocreate has already made a device with this id, you can keep it and only c
    ```bash
    esptool --chip esp32c6 write-flash 0x0 walldisplay-…-factory.bin
    ```
-   For the AZ-Touch and the TFT Combiner it is `--chip esp32`, for the WT32-SC01 Plus `--chip esp32s3`.
+   For the AZ-Touch and the TFT Combiner it is `--chip esp32`, for the WT32-SC01 Plus and the ESP32-S3 without display `--chip esp32s3`.
 3. The display now shows the setup. There are two ways to enter Wi-Fi and FHEM, both save the same settings:
 
 | Way | Good for | You need |

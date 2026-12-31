@@ -48,6 +48,7 @@ Next step: [install the firmware](docs/en/guide.md#3-install-the-firmware). The 
 | [AZ-Touch with ESP32](hardware/az-touch-esp32.md) | 240 x 320, touch | runs for one tester, reports welcome |
 | [ESP32 TFT Combiner](hardware/esp32-tft-combiner.md) | 320 x 480, touch | not tested on a real board yet, testers welcome |
 | [WT32-SC01 Plus](hardware/wt32-sc01-plus.md) | 320 x 480, touch | not tested on a real board yet, testers welcome |
+| [ESP32-S3 without display](firmware/boards/esp32-s3-no-display.yaml) | none, no touch | only for testing Wi-Fi, MQTT and updates. Any ESP32-S3 with at least 4 MB flash |
 | [Pico-ResTouch-LCD-3.5 with a Raspberry Pi Pico W](hardware/pico-restouch-lcd-3.5.md) | 320 x 480, touch | not tested on a real board yet, build it yourself, no setup page |
 
 Another board needs one more file in [`firmware/boards`](firmware/boards), see the [guide](docs/en/guide.md#another-board).
