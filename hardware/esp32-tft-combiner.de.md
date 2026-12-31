@@ -1,6 +1,6 @@
 # ESP32 TFT Combiner
 
-![Seiten mit einem Beispielhaus (Emulator)](../docs/images/size-320x480.png)
+![Seiten mit einem Beispielhaus (Emulator)](../docs/images/size-320x480-de.png)
 
 [English](esp32-tft-combiner.md) · [Projektseite](https://github.com/DustinWatts/ESP32_TFT_Combiner)
 

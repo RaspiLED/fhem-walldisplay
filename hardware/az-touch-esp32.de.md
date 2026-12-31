@@ -1,6 +1,6 @@
 # AZ-Touch mit ESP32
 
-![Seiten mit einem Beispielhaus (Emulator)](../docs/images/size-240x320.png)
+![Seiten mit einem Beispielhaus (Emulator)](../docs/images/size-240x320-de.png)
 
 [English](az-touch-esp32.md) · [Seite des Herstellers](https://www.hwhardsoft.de/deutsch/projekte/arduitouch-esp/)
 

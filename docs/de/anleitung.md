@@ -7,7 +7,7 @@ Geprüft mit FHEM (Featurelevel 6.5), Perl 5.34 und ESPHome 2026.12.2.
 ## 1. Was man braucht
 
 - FHEM mit einem `MQTT2_SERVER`, den das Display im WLAN erreicht. Liegt das Display in einem eigenen Netz für Geräte, muss die Firewall diese eine Verbindung zu FHEM erlauben.
-- Ein [unterstütztes Board](../../hardware/waveshare-esp32-c6-touch-lcd-1.47.de.md) und ein USB-Kabel mit Datenleitungen
+- Ein [unterstütztes Board](../../README.de.md#unterstützte-hardware) und ein USB-Kabel mit Datenleitungen
 - Einen Rechner mit Chrome oder Edge. Nur wer die Firmware selbst baut, braucht Python und [ESPHome](https://esphome.io/guides/installing_esphome)
 
 ## 2. FHEM vorbereiten
@@ -66,7 +66,7 @@ Eingetragen werden WLAN (2,4 GHz), die Adresse von FHEM, der Port des MQTT2_SERV
 
 ![Einrichtungsseite am Display](../images/setup.png)
 
-**Später etwas ändern:** Die BOOT-Taste am Board 5 Sekunden halten und loslassen, dann öffnet sich die Einrichtung wieder.
+**Später etwas ändern:** Die BOOT-Taste am Board 5 Sekunden halten und loslassen, dann öffnet sich die Einrichtung wieder. Das WT32-SC01 Plus hat keine Taste dafür, dort geht es über USB.
 
 ### Weg B: über USB
 
@@ -249,6 +249,7 @@ Mit `remote_test: "false"` in `my-house.yaml` fehlt der Testzugang ganz. Dann ge
 | „rooms without floors need firmware 0.10.0“ bei `get Panel check` | neue Firmware aufspielen oder `floors` anlegen |
 | Display wird dunkel | Attribut `dim`, zum Ausschalten `deleteattr Panel dim` |
 | „offline“ | FHEM erreicht das Gerät selbst nicht |
+| `set Panel ota` endet mit „failed“ | Den Grund nennt das Reading `otaInfo`. Die alte Firmware läuft weiter, solange das Display die neue nicht vollständig geprüft hat |
 | „Unknown module WallDisplay“ | `reload 98_WallDisplay.pm` fehlt |
 | Selbsttest: Das Display antwortet nicht | Zeile `test_report` in der `readingList` fehlt oder `remote_test` ist aus |
 
@@ -256,7 +257,7 @@ Geräte aus einer Datei, die mit `include` gelesen wurde, schreibt FHEM beim Spe
 
 ## Anderes Board
 
-1. Eine Datei in `firmware/boards` kopieren und Chip, Anschlüsse, Display (id `lcd`), Touch (id `touch`) und Beleuchtung (Lampe mit der id `backlight` und `gamma_correct: 1`) anpassen. Eine Taste sollte das Skript `enter_setup` aufrufen, sonst öffnet sich die Einrichtung nur beim ersten Start.
+1. Eine Datei in `firmware/boards` kopieren und Chip, Anschlüsse, Display (id `lcd`), Touch (id `touch`) und Beleuchtung (Lampe mit der id `backlight` und `gamma_correct: 1`) anpassen. Eine Taste sollte das Skript `enter_setup` aufrufen, sonst öffnet sich die Einrichtung nur beim ersten Start. Bei `substitutions` steht unter `board` der Name der Datei, damit `set Panel ota` die passende Firmware findet.
 2. In `my-house.yaml` diese Datei bei `board:` eintragen.
 3. Die Seiten passen sich der Größe des Displays selbst an. Die Board-Datei braucht nur `zoom` für Schrift und Tasten: der kleinere Wert aus Breite / 172 und Höhe / 320, in Schritten von 0,1, zum Beispiel 1,5 für 320 x 480. Displays kleiner als 172 x 320 werden nicht unterstützt.
 

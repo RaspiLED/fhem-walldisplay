@@ -11,7 +11,7 @@ A small touch display for the wall that shows and controls the rooms of a [FHEM]
 
 ![Pages of the display with the example house](docs/images/pages-en.png)
 
-*The invented example house, German or English. The red frame only appears in test mode.*
+*An invented house on the smallest display, 172 x 320, from the emulator. At the bottom right the list of rooms without floors. This is how it looks on larger ones: [240 x 320](docs/images/size-240x320-en.png), [320 x 480](docs/images/size-320x480-en.png).*
 
 ## Download
 

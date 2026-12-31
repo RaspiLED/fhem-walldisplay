@@ -11,7 +11,7 @@ Ein kleines Touch-Display für die Wand, das die Räume eines [FHEM](https://fhe
 
 ![Seiten des Displays mit dem Demohaus](docs/images/pages-de.png)
 
-*Das erfundene Demohaus, auf Deutsch oder Englisch. Der rote Rahmen erscheint nur im Testmodus.*
+*Ein erfundenes Haus auf dem kleinsten Display, 172 x 320, aus dem Emulator. Rechts unten die Raumliste ohne Etagen. So sieht es auf größeren aus: [240 x 320](docs/images/size-240x320-de.png), [320 x 480](docs/images/size-320x480-de.png).*
 
 ## Download
 

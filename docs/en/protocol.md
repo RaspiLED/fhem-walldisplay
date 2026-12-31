@@ -133,6 +133,8 @@ Optional and compiled in only if the configuration allows it (`remote_test`). Al
 ```json
 {"ip":"192.0.2.10","version":"0.11.0","board":"waveshare-esp32-c6-touch-lcd-1.47","debug":true,"minutes_left":15}
 ```
+`board` is the name of the board file, since firmware 0.11.0. FHEM uses it to pick the right file for an update.
+
 The test program reads the address from here and fetches the pictures itself. The display never sends anything to an address it was given from outside.
 
 - Every request is signed with a password (HMAC-SHA256 with a one-time value). The password is stored on the display and never travels over MQTT or the network.

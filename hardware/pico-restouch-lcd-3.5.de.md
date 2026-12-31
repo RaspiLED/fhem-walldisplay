@@ -1,6 +1,6 @@
 # Pico-ResTouch-LCD-3.5 mit Raspberry Pi Pico W
 
-![Seiten mit einem Beispielhaus (Emulator)](../docs/images/size-320x480.png)
+![Seiten mit einem Beispielhaus (Emulator)](../docs/images/size-320x480-de.png)
 
 [English](pico-restouch-lcd-3.5.md)
 

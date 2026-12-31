@@ -7,7 +7,7 @@ Tested with FHEM (feature level 6.5), Perl 5.34 and ESPHome 2026.12.2.
 ## 1. What you need
 
 - FHEM with an `MQTT2_SERVER` that the display can reach over Wi-Fi. If the display is in a separate network for devices, the firewall must allow this one connection to FHEM.
-- A [supported board](../../hardware/waveshare-esp32-c6-touch-lcd-1.47.md) and a USB cable with data lines
+- A [supported board](../../README.md#supported-hardware) and a USB cable with data lines
 - A computer with Chrome or Edge. Only if you build the firmware yourself, you need Python and [ESPHome](https://esphome.io/guides/installing_esphome)
 
 ## 2. Prepare FHEM
@@ -66,7 +66,7 @@ You enter Wi-Fi (2.4 GHz), the address of FHEM, the port of the MQTT2_SERVER (18
 
 ![Setup page on the display](../images/setup.png)
 
-**Change something later:** hold the BOOT key on the board for 5 seconds and let go, and the setup opens again.
+**Change something later:** hold the BOOT key on the board for 5 seconds and let go, and the setup opens again. The WT32-SC01 Plus has no key for this, use USB there.
 
 ### Way B: over USB
 
@@ -250,6 +250,7 @@ With `remote_test: "false"` in `my-house.yaml` the test access is left out compl
 | "rooms without floors need firmware 0.10.0" in `get Panel check` | install new firmware or create `floors` |
 | The display gets dark | attribute `dim`, to switch it off `deleteattr Panel dim` |
 | "offline" | FHEM itself cannot reach the device |
+| `set Panel ota` ends with "failed" | The reading `otaInfo` tells the reason. The old firmware keeps running until the display has checked the new one completely |
 | "Unknown module WallDisplay" | `reload 98_WallDisplay.pm` is missing |
 | Self test: the display does not answer | line `test_report` is missing in `readingList`, or `remote_test` is off |
 
@@ -257,7 +258,7 @@ FHEM does not save devices from a file read with `include` to `fhem.cfg`. The ex
 
 ## Another board
 
-1. Copy a file in `firmware/boards` and change chip, pins, display (id `lcd`), touch (id `touch`) and backlight (light with the id `backlight` and `gamma_correct: 1`). A key should call the script `enter_setup`, otherwise the setup only opens on the first start.
+1. Copy a file in `firmware/boards` and change chip, pins, display (id `lcd`), touch (id `touch`) and backlight (light with the id `backlight` and `gamma_correct: 1`). A key should call the script `enter_setup`, otherwise the setup only opens on the first start. Under `substitutions`, `board` is the name of the file, so that `set Panel ota` finds the right firmware.
 2. Enter this file at `board:` in `my-house.yaml`.
 3. The pages take the size of the display by themselves. The board file only needs `zoom` for texts and keys: the smaller one of width / 172 and height / 320, in steps of 0.1, for example 1.5 for 320 x 480. Displays smaller than 172 x 320 are not supported.
 

@@ -1,6 +1,6 @@
 # WT32-SC01 Plus
 
-![Seiten mit einem Beispielhaus (Emulator)](../docs/images/size-320x480.png)
+![Seiten mit einem Beispielhaus (Emulator)](../docs/images/size-320x480-de.png)
 
 [English](wt32-sc01-plus.md)
 

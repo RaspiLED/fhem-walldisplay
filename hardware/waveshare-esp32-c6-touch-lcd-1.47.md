@@ -1,5 +1,7 @@
 # Waveshare ESP32-C6-Touch-LCD-1.47
 
+![Pages with an example house (emulator)](../docs/images/pages-en.png)
+
 [Deutsch](waveshare-esp32-c6-touch-lcd-1.47.de.md) · [Manufacturer's documentation](https://docs.waveshare.com/ESP32-C6-Touch-LCD-1.47)
 
 Make sure to get the **Touch** version. The similar ESP32-C6-LCD-1.47 has no touch, another display chip and other pins.
