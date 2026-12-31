@@ -2,6 +2,8 @@
 
 [Deutsch](README.de.md)
 
+[![Latest firmware](https://img.shields.io/github/v/release/RaspiLED/fhem-walldisplay?label=firmware)](https://github.com/RaspiLED/fhem-walldisplay/releases/latest)
+
 A small touch display for the wall that shows and controls the rooms of a [FHEM](https://fhem.de/) home. It has two parts:
 
 - **`98_WallDisplay.pm`**, a FHEM module. Rooms and devices are chosen with attributes, nothing has to be programmed.
@@ -13,13 +15,13 @@ A small touch display for the wall that shows and controls the rooms of a [FHEM]
 
 ## Download
 
-**[Download the ready-made firmware](https://github.com/RaspiLED/fhem-walldisplay/releases/latest)**, at the bottom under "Assets":
+**[Download the ready-made firmware](https://github.com/RaspiLED/fhem-walldisplay/releases/latest)**, at the bottom under "Assets". The link always leads to the latest version. Every ESP32 board in the [list](#supported-hardware) has a file of its own:
 
 | File | What for |
 |---|---|
-| `walldisplay-…-factory.bin` | **the right file to install over USB**, with the name of your board, the first time and for new versions |
+| `walldisplay-<version>-<board>-factory.bin` | **the right file to install over USB**, with the name of your board, the first time and for new versions |
 | `walldisplay-usb-setup.html` | page for Chrome or Edge to enter Wi-Fi and FHEM over USB (not needed for setup with a phone) |
-| `walldisplay-…-ota.bin` | only for updates over Wi-Fi, FHEM fetches it by itself |
+| `walldisplay-<version>-<board>-ota.bin` | only for updates over Wi-Fi, FHEM fetches it by itself |
 | `SHA256SUMS`, `licenses.zip` | checksums and licenses |
 
 Next step: [install the firmware](docs/en/guide.md#3-install-the-firmware). The source code of the firmware is in the folder [`firmware`](firmware), the module for FHEM in the folder [`FHEM`](FHEM).
@@ -28,10 +30,12 @@ Next step: [install the firmware](docs/en/guide.md#3-install-the-firmware). The 
 
 - Home page with clock, date, weather, outdoor temperature and a QR code for the guest Wi-Fi
 - Without guest Wi-Fi the home page shows the house at a glance: lights on, shutters open, garage door closed
+- Five supported boards from 1.47 to 3.5 inch, the pages adapt to the size of the display
 - Rooms, with or without floors, with lights (dimmable), switches, shutters and air conditioners
 - Switches that must not go off by accident, for example a 3D printer: off only with a long press
 - A read-only page for doors, gates, motion and power
 - Darkens or switches its light off after a while if you like, the first touch only wakes it
+- New firmware with one command from FHEM: `set Panel ota` fetches it from GitHub and sends it to the display over Wi-Fi, see the [guide](docs/en/guide.md#good-to-know)
 - Setup with a phone or over USB, without building the firmware
 - FHEM alone decides what is switched. Only devices with `displayRoom` are allowed, and `neverControl` also blocks gates for good
 - A self test: the display presses all its keys itself and FHEM checks every command, without switching anything

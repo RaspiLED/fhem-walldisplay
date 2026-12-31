@@ -2,6 +2,8 @@
 
 [English](README.md)
 
+[![Neueste Firmware](https://img.shields.io/github/v/release/RaspiLED/fhem-walldisplay?label=Firmware)](https://github.com/RaspiLED/fhem-walldisplay/releases/latest)
+
 Ein kleines Touch-Display für die Wand, das die Räume eines [FHEM](https://fhem.de/)-Hauses zeigt und steuert. Es besteht aus zwei Teilen:
 
 - **`98_WallDisplay.pm`**, ein FHEM-Modul. Räume und Geräte werden über Attribute ausgewählt, programmieren muss man nichts.
@@ -13,13 +15,13 @@ Ein kleines Touch-Display für die Wand, das die Räume eines [FHEM](https://fhe
 
 ## Download
 
-**[Fertige Firmware herunterladen](https://github.com/RaspiLED/fhem-walldisplay/releases/latest)**, dort unten unter „Assets“:
+**[Fertige Firmware herunterladen](https://github.com/RaspiLED/fhem-walldisplay/releases/latest)**, dort unten unter „Assets“. Der Link führt immer zur neuesten Version. Für jedes ESP32-Board aus der [Liste](#unterstützte-hardware) gibt es eine eigene Datei:
 
 | Datei | Wofür |
 |---|---|
-| `walldisplay-…-factory.bin` | **die richtige Datei zum Aufspielen per USB**, mit dem Namen des eigenen Boards, beim ersten Mal und bei neuen Versionen |
+| `walldisplay-<Version>-<Board>-factory.bin` | **die richtige Datei zum Aufspielen per USB**, mit dem Namen des eigenen Boards, beim ersten Mal und bei neuen Versionen |
 | `walldisplay-usb-setup.html` | Seite für Chrome oder Edge, um WLAN und FHEM über USB einzutragen (nicht nötig bei Einrichtung mit dem Handy) |
-| `walldisplay-…-ota.bin` | nur für Updates über WLAN, FHEM lädt sie selbst |
+| `walldisplay-<Version>-<Board>-ota.bin` | nur für Updates über WLAN, FHEM lädt sie selbst |
 | `SHA256SUMS`, `licenses.zip` | Prüfsummen und Lizenzen |
 
 So geht es weiter: [Firmware aufspielen](docs/de/anleitung.md#3-firmware-aufspielen). Der Quelltext der Firmware liegt im Ordner [`firmware`](firmware), das Modul für FHEM im Ordner [`FHEM`](FHEM).
@@ -28,10 +30,12 @@ So geht es weiter: [Firmware aufspielen](docs/de/anleitung.md#3-firmware-aufspie
 
 - Startseite mit Uhr, Datum, Wetter, Außentemperatur und QR-Code für das Gäste-WLAN
 - Ohne Gäste-WLAN zeigt die Startseite das Haus auf einen Blick: Lichter an, Rollläden offen, Garagentor zu
+- Fünf unterstützte Boards von 1,47 bis 3,5 Zoll, die Seiten passen sich der Displaygröße an
 - Räume, mit oder ohne Etagen, mit Licht (dimmbar), Schaltern, Rollläden und Klimaanlagen
 - Schalter, die nicht aus Versehen ausgehen dürfen, zum Beispiel ein 3D-Drucker: aus nur mit langem Druck
 - Eine reine Anzeigeseite für Türen, Tore, Bewegung und Leistung
 - Dunkelt auf Wunsch nach einiger Zeit ab oder schaltet das Licht aus, die erste Berührung weckt es nur
+- Neue Firmware per Befehl aus FHEM: `set Panel ota` holt sie von GitHub und schickt sie über WLAN ans Display, siehe [Anleitung](docs/de/anleitung.md#gut-zu-wissen)
 - Einrichtung mit dem Handy oder über USB, ohne die Firmware selbst zu bauen
 - Allein FHEM entscheidet, was geschaltet wird. Erlaubt sind nur Geräte mit `displayRoom`, und `neverControl` sperrt zum Beispiel Tore dauerhaft
 - Ein Selbsttest: Das Display drückt alle Tasten selbst, und FHEM prüft jeden Befehl, ohne etwas zu schalten
