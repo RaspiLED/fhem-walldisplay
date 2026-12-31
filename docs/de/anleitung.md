@@ -83,6 +83,7 @@ Das geht jederzeit, auch ohne BOOT-Taste. Beim Verbinden startet das Display neu
 python3 tools/usb_setup.py            # fragt WLAN und FHEM ab
 python3 tools/usb_setup.py --all      # fragt alles ab, auch Gäste-WLAN, Zeitzone und MQTT-Kennung
 python3 tools/usb_setup.py --file F   # nimmt Werte aus einer Datei, je Zeile name=wert, praktisch für viele Gäste-Passwörter
+python3 tools/usb_setup.py --ota-password   # setzt nur das Passwort für Updates über WLAN
 python3 tools/usb_setup.py --status   # zeigt, ob WLAN und FHEM verbunden sind
 python3 tools/usb_setup.py --erase    # löscht alle Einstellungen
 ```
@@ -97,7 +98,20 @@ Passwörter erscheinen beim Tippen nicht. Bei `--file` stehen sie im Klartext in
 
 **MQTT-Kennung geändert:** Zeigt FHEM das Display danach als `offline`, obwohl die Räume erscheinen, das Display einmal neu starten. Die alte Verbindung hat sich dann erst nach der neuen abgemeldet.
 
-**Neue Version:** Die neue `factory`-Datei genauso über USB aufspielen, die Einstellungen bleiben erhalten (die Option zum Löschen dabei nicht wählen). Bei esptool darf nicht `erase-flash` benutzt werden. Wer ein Passwort für Updates über WLAN eingetragen hat, kann mit ESPHome auch die `ota`-Datei nehmen.
+**Neue Version:** Die neue `factory`-Datei genauso über USB aufspielen, die Einstellungen bleiben erhalten (die Option zum Löschen dabei nicht wählen). Bei esptool darf nicht `erase-flash` benutzt werden.
+
+**Updates über WLAN:** Dafür braucht das Display einmal ein Passwort, die übrigen Einstellungen bleiben. Im Browser steht das Feld unter „Mehr“, im Terminal geht es so:
+```bash
+python3 tools/usb_setup.py --ota-password          # eigenes Passwort eintippen
+python3 tools/usb_setup.py --ota-password random   # zufälliges, steht danach in ~/.config/fhem-walldisplay/ota-<MQTT-Kennung>
+python3 tools/usb_setup.py --ota-password off      # Updates über WLAN wieder ausschalten
+```
+Danach kommt eine neue Version mit ESPHome und der `ota`-Datei des Release ohne Kabel aufs Display. Die Adresse zeigt `--status`:
+```bash
+export ESPHOME_OTA_PASSWORD="$(cat ~/.config/fhem-walldisplay/ota-wall_display)"
+esphome upload --device 192.168.1.50 --file walldisplay-0.10.0-waveshare-esp32-c6-touch-lcd-1.47-ota.bin
+```
+Danach das Display etwa 90 Sekunden in Ruhe lassen. Startet es vorher neu, kehrt es zur alten Version zurück.
 
 **Mehrere Displays:** Jedes braucht eine eigene MQTT-Kennung und einen eigenen Anfang der Topics. Beides steht auf der Seite unter „Mehr“ und im Terminal bei `--all`.
 

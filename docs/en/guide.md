@@ -83,6 +83,7 @@ This works at any time, also without the BOOT key. The display restarts when you
 python3 tools/usb_setup.py            # asks for Wi-Fi and FHEM
 python3 tools/usb_setup.py --all      # asks for everything, also guest Wi-Fi, time zone and MQTT client id
 python3 tools/usb_setup.py --file F   # takes values from a file, one name=value per line, handy for many guest passwords
+python3 tools/usb_setup.py --ota-password   # only sets the password for updates over Wi-Fi
 python3 tools/usb_setup.py --status   # shows whether Wi-Fi and FHEM are connected
 python3 tools/usb_setup.py --erase    # erases all settings
 ```
@@ -97,7 +98,20 @@ Passwords do not appear while you type. With `--file` they are in the file as pl
 
 **MQTT client id changed:** if FHEM then shows the display as `offline` although the rooms appear, restart the display once. The old connection said goodbye only after the new one was up.
 
-**New version:** install the new `factory` file over USB in the same way, the settings are kept (do not choose the option to erase). With esptool do not use `erase-flash`. If you have set a password for updates over Wi-Fi, you can also install the `ota` file with ESPHome.
+**New version:** install the new `factory` file over USB in the same way, the settings are kept (do not choose the option to erase). With esptool do not use `erase-flash`.
+
+**Updates over Wi-Fi:** the display needs a password for this once, all other settings stay. In the browser the field is under "More", in a terminal:
+```bash
+python3 tools/usb_setup.py --ota-password          # type your own password
+python3 tools/usb_setup.py --ota-password random   # a random one, afterwards in ~/.config/fhem-walldisplay/ota-<MQTT client id>
+python3 tools/usb_setup.py --ota-password off      # switch updates over Wi-Fi off again
+```
+Then ESPHome and the `ota` file of the release bring a new version to the display without a cable. `--status` shows the address:
+```bash
+export ESPHOME_OTA_PASSWORD="$(cat ~/.config/fhem-walldisplay/ota-wall_display)"
+esphome upload --device 192.168.1.50 --file walldisplay-0.10.0-waveshare-esp32-c6-touch-lcd-1.47-ota.bin
+```
+Leave the display alone for about 90 seconds afterwards. If it is restarted earlier, it returns to the old version.
 
 **Several displays:** each one needs its own MQTT client id and its own start of the topics. Both are under "More" on the page, and in the terminal with `--all`.
 

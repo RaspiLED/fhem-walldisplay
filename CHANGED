@@ -1,3 +1,4 @@
+2026-12-31 tools/usb_setup.py --ota-password sets the password for updates over Wi-Fi over USB
 2026-12-31 firmware 0.10.0, 98_WallDisplay.pm 1.3.0: rooms without floors, attribute dim darkens the display or switches it off after a while, attributes explained with examples
 2026-12-30 firmware 0.9.0: pages take the whole display whatever its size, firmware for AZ-Touch and ESP32 TFT Combiner (not tested on real boards yet), module unchanged
 2026-12-29 firmware 0.8.0, 98_WallDisplay.pm 1.2.0: home page without guest Wi-Fi shows the house at a glance, larger clock without weather, displayOptions light, FHEM logo while waiting for data

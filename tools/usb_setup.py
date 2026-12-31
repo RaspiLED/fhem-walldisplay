@@ -5,6 +5,9 @@
   python3 usb_setup.py            ask for Wi-Fi and FHEM
   python3 usb_setup.py --all      ask for everything, also guest Wi-Fi, time zone and MQTT names
   python3 usb_setup.py --file F   take settings from a file, one name=value per line, e.g. guest_ssid=MyGuests
+  python3 usb_setup.py --ota-password         only set the password for updates over Wi-Fi, everything else stays
+  python3 usb_setup.py --ota-password random  the same with a random password, it is kept in a file only you can read
+  python3 usb_setup.py --ota-password off     no more updates over Wi-Fi
   python3 usb_setup.py --status   only show what is set up and whether it is connected
   python3 usb_setup.py --erase    erase all settings
 
@@ -15,6 +18,7 @@ import getpass
 import json
 import locale
 import os
+import secrets
 import sys
 import time
 import urllib.parse
@@ -170,11 +174,44 @@ def read_file(name):
     return given
 
 
+def ota_password(d, j, how):
+    """Changes only the password for updates over Wi-Fi. Returns the settings to send and the file with the password"""
+    if how == "off":
+        return {"ota_pw_del": "1"}, None
+    if how == "random":
+        password = secrets.token_urlsafe(18)
+        folder = os.path.join(os.path.expanduser("~"), ".config", "fhem-walldisplay")
+        os.makedirs(folder, mode=0o700, exist_ok=True)
+        name = os.path.join(folder, "ota-" + j["values"]["client"])
+        # First next to the old one: if saving fails, the display keeps its old password
+        with open(os.open(name + ".new", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="utf-8") as f:
+            f.write(password + "\n")
+        return {"ota_pw": password}, name
+    while True:
+        password = getpass.getpass(FIELDS["ota_pw"][0 if GERMAN else 1] + ": ")
+        if not 8 <= len(password.encode()) <= 64:
+            print(t("Bitte 8 bis 64 Zeichen.", "Please use 8 to 64 characters."))
+        elif getpass.getpass(t("Noch einmal: ", "Once more: ")) != password:
+            print(t("Das war nicht gleich.", "They differ."))
+        else:
+            return {"ota_pw": password}, None
+
+
+def send(d, changes):
+    form = urllib.parse.urlencode(changes)
+    for _ in range(4):   # again if something got lost on the way
+        r = d.command(f"setup save {len(form)} {form}", 3)
+        if r not in (None, "length"):
+            break
+    return r
+
+
 def main():
     a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     a.add_argument("--port")
     a.add_argument("--all", action="store_true")
     a.add_argument("--file")
+    a.add_argument("--ota-password", nargs="?", const="ask", choices=("ask", "random", "off"))
     a.add_argument("--status", action="store_true")
     a.add_argument("--erase", action="store_true")
     a = a.parse_args()
@@ -194,6 +231,22 @@ def main():
             return
         ok = d.command("setup erase", 6) == "ok"
         sys.exit(0 if ok and not print(t("Gelöscht, das Display startet neu.", "Erased, the display restarts.")) else t("Löschen fehlgeschlagen.", "Erasing failed."))
+    if a.ota_password:
+        if j["setup"]:
+            sys.exit(t("Bitte zuerst WLAN und FHEM einrichten: usb_setup.py", "Please set up Wi-Fi and FHEM first: usb_setup.py"))
+        changes, name = ota_password(d, j, a.ota_password)
+        r = send(d, changes)
+        if r not in ("ok", "restarting"):
+            sys.exit(t("Speichern fehlgeschlagen: ", "Saving failed: ") + (r or t("keine Antwort", "no answer")) +
+                     (t(". Das neue Passwort steht in ", ". The new password is in ") + name + ".new" if name else ""))
+        if name:
+            os.replace(name + ".new", name)
+            print(t("Das Passwort steht in ", "The password is in ") + name)
+        connected(d)
+        if d.values(5, lambda j: j["values"]["ota_pw"] == (a.ota_password != "off")) is None:
+            sys.exit(t("Das Display hat die Änderung nicht übernommen.", "The display did not take the change over."))
+        print(t("Updates über WLAN sind aus.", "Updates over Wi-Fi are off.") if a.ota_password == "off" else t("Updates über WLAN sind an.", "Updates over Wi-Fi are on."))
+        return
     if given:
         print(t("Aus der Datei: ", "From the file: ") + ", ".join(FIELDS[n][0 if GERMAN else 1] for n in given))
     else:
@@ -210,11 +263,7 @@ def main():
         if input(t("Speichern? (Enter = ja, n = noch einmal eingeben) ", "Save? (Enter = yes, n = enter again) ")).strip().lower().startswith("n"):
             names, groups = list(MAIN), MORE if a.all else ()
             continue
-        form = urllib.parse.urlencode(changes)
-        for _ in range(4):   # again if something got lost on the way
-            r = d.command(f"setup save {len(form)} {form}", 3)
-            if r not in (None, "length"):
-                break
+        r = send(d, changes)
         if r in ("ok", "restarting"):
             break
         if r in FIELDS:
@@ -222,6 +271,11 @@ def main():
             names = [r]
         else:
             sys.exit(t("Speichern fehlgeschlagen, bitte noch einmal versuchen: ", "Saving failed, please try again: ") + (r or t("keine Antwort", "no answer")))
+    connected(d)
+
+
+def connected(d):
+    """Waits for the restart after saving"""
     global saved
     saved = True
     print(t("Gespeichert, das Display startet neu und verbindet sich. Das dauert meist 10 Sekunden, bei falschem WLAN-Passwort gut 2 Minuten ...",
