@@ -48,7 +48,7 @@ Hat autocreate schon ein Gerät mit dieser Kennung angelegt, kann man es behalte
    ```bash
    esptool --chip esp32c6 write-flash 0x0 walldisplay-…-factory.bin
    ```
-   Bei AZ-Touch und TFT Combiner heißt es `--chip esp32`, beim WT32-SC01 Plus, beim LOLIN TFT-2.4 mit ESP32-S3 und beim ESP32-S3 ohne Display `--chip esp32s3`.
+   Bei AZ-Touch und TFT Combiner heißt es `--chip esp32`, beim WT32-SC01 Plus, beim LOLIN TFT-2.4 mit ESP32-S3 und beim ESP32-S3 ohne Display `--chip esp32s3`, beim D1 mini `--chip esp8266`.
 3. Das Display zeigt jetzt die Einrichtung. WLAN und FHEM lassen sich auf zwei Wegen eintragen, beide speichern dasselbe:
 
 | Weg | Gut für | Man braucht |

@@ -49,6 +49,7 @@ Next step: [install the firmware](docs/en/guide.md#3-install-the-firmware). The 
 | [ESP32 TFT Combiner](hardware/esp32-tft-combiner.md) | 320 x 480, touch | not tested on a real board yet, testers welcome |
 | [WT32-SC01 Plus](hardware/wt32-sc01-plus.md) | 320 x 480, touch | not tested on a real board yet, testers welcome |
 | [LOLIN TFT-2.4 with an ESP32-S3](hardware/lolin-tft-2.4-esp32-s3.md) | 240 x 320, touch | not tested on a real board yet. Plug in a LOLIN S3 mini or wire up another ESP32-S3 board |
+| [LOLIN TFT-2.4 with a D1 mini (ESP8266)](hardware/lolin-tft-2.4-d1-mini.md) | 240 x 320, touch | slim version, setup only over USB. Tests still running |
 | [ESP32-S3 without display](firmware/boards/esp32-s3-no-display.yaml) | none, no touch | only for testing Wi-Fi, MQTT and updates. Any ESP32-S3 with at least 4 MB flash |
 | [Pico-ResTouch-LCD-3.5 with a Raspberry Pi Pico W](hardware/pico-restouch-lcd-3.5.md) | 320 x 480, touch | not tested on a real board yet, build it yourself, no setup page |
 
@@ -88,6 +89,6 @@ Your own data belongs in `firmware/secrets.yaml` and `firmware/<name>-house.yaml
 - Touch driver `axs5106l` and the start sequence of the display: MIT, from [Jogyjo](https://github.com/Jogyjo/esphome-waveshare-esp32-c6-touch-lcd-1.47) ([text](LICENSES/MIT-Jogyjo.txt)), based on [Monitor-Buddy](https://github.com/IdefixRC/Monitor-Buddy) by IdefixRC ([text](LICENSES/MIT-Monitor-Buddy.txt))
 - The ready-made firmware contains more free software and fonts, their licenses are in `licenses.zip` of every release
 - Everything else: GNU GPL version 2 or later
-- Port to the WT32-SC01 Plus and the Pico-ResTouch: JoWiemann from the FHEM forum. For the Pico ESPHome also loads the library [PubSubClient](https://github.com/knolleary/pubsubclient) (MIT, Nick O'Leary)
+- Port to the WT32-SC01 Plus and the Pico-ResTouch: JoWiemann from the FHEM forum. For the Pico and the ESP8266 ESPHome also loads the library [PubSubClient](https://github.com/knolleary/pubsubclient) (MIT, Nick O'Leary)
 
 Without any warranty. Not an official part of FHEM, ESPHome or Waveshare. Idea, test and operation: RaspiLED, written with the help of Claude (AI).

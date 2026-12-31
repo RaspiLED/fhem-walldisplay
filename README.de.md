@@ -49,6 +49,7 @@ So geht es weiter: [Firmware aufspielen](docs/de/anleitung.md#3-firmware-aufspie
 | [ESP32 TFT Combiner](hardware/esp32-tft-combiner.de.md) | 320 x 480, Touch | noch nicht auf echtem Gerät getestet, Tester willkommen |
 | [WT32-SC01 Plus](hardware/wt32-sc01-plus.de.md) | 320 x 480, Touch | noch nicht auf echtem Gerät getestet, Tester willkommen |
 | [LOLIN TFT-2.4 mit ESP32-S3](hardware/lolin-tft-2.4-esp32-s3.de.md) | 240 x 320, Touch | noch nicht auf echtem Gerät getestet. LOLIN S3 mini aufstecken oder ein anderes ESP32-S3-Board verdrahten |
+| [LOLIN TFT-2.4 mit D1 mini (ESP8266)](hardware/lolin-tft-2.4-d1-mini.de.md) | 240 x 320, Touch | schlanke Fassung, Einrichtung nur über USB. Test läuft noch |
 | [ESP32-S3 ohne Display](firmware/boards/esp32-s3-no-display.yaml) | keins, kein Touch | nur zum Testen von WLAN, MQTT und Updates. Jeder ESP32-S3 mit mindestens 4 MB Flash |
 | [Pico-ResTouch-LCD-3.5 mit Raspberry Pi Pico W](hardware/pico-restouch-lcd-3.5.de.md) | 320 x 480, Touch | noch nicht auf echtem Gerät getestet, selbst bauen, ohne Einrichtungsseite |
 
@@ -88,6 +89,6 @@ Die eigenen Daten gehören in `firmware/secrets.yaml` und `firmware/<name>-house
 - Touch-Treiber `axs5106l` und Startsequenz des Displays: MIT, von [Jogyjo](https://github.com/Jogyjo/esphome-waveshare-esp32-c6-touch-lcd-1.47) ([Text](LICENSES/MIT-Jogyjo.txt)), auf Grundlage von [Monitor-Buddy](https://github.com/IdefixRC/Monitor-Buddy) von IdefixRC ([Text](LICENSES/MIT-Monitor-Buddy.txt))
 - Die fertige Firmware enthält weitere freie Software und Schriften, deren Lizenzen liegen bei jedem Release in `licenses.zip`
 - Alles andere: GNU GPL Version 2 oder später
-- Anpassung für WT32-SC01 Plus und Pico-ResTouch: JoWiemann aus dem FHEM-Forum. Beim Pico lädt ESPHome die Bibliothek [PubSubClient](https://github.com/knolleary/pubsubclient) (MIT, Nick O’Leary) dazu
+- Anpassung für WT32-SC01 Plus und Pico-ResTouch: JoWiemann aus dem FHEM-Forum. Beim Pico und beim ESP8266 lädt ESPHome die Bibliothek [PubSubClient](https://github.com/knolleary/pubsubclient) (MIT, Nick O’Leary) dazu
 
 Ohne jede Gewährleistung. Kein offizieller Teil von FHEM, ESPHome oder Waveshare. Idee, Test und Betrieb: RaspiLED, entstanden mit Hilfe von Claude (KI).

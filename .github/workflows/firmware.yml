@@ -24,6 +24,7 @@ jobs:
           - wt32-sc01-plus
           - esp32-s3-no-display
           - lolin-tft-2.4-esp32-s3
+          - lolin-tft-2.4-d1-mini   # ESP8266, slim version
     env:
       BOARD: ${{ matrix.board }}
     steps:
@@ -37,11 +38,15 @@ jobs:
         run: |
           v=$(sed -n 's/.*FIRMWARE.*"\([0-9.]*\)".*/\1/p' firmware/parts/rooms.h | head -1)
           test -n "$v"
+          grep -q "FIRMWARE = \"$v\"" firmware/parts/lite.h
           if [ "$GITHUB_REF_TYPE" = tag ] && [ "$GITHUB_REF_NAME" != "v$v" ]; then echo "Tag and firmware version $v differ"; exit 1; fi
           echo "VERSION=$v" >> "$GITHUB_ENV"
       - run: pip install esphome==2026.12.2
       - run: python tools/make_page.py && git diff --exit-code
-      - run: esphome -s board "$BOARD" compile firmware/download.yaml
+      - name: Build
+        run: |
+          case "$BOARD" in *-d1-mini) file=esp8266-download ;; *) file=download ;; esac
+          esphome -s board "$BOARD" compile firmware/$file.yaml
       - name: Collect files
         run: |
           bin=$(find firmware/.esphome -name firmware.factory.bin | head -1)
