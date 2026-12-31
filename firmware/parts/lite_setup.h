@@ -62,7 +62,7 @@ static std::string random_text(int n) {
 static void apply(esphome::ESPHomeOTAComponent *ota) {
   using namespace settings;
   load();
-  Serial.setRxBufferSize(1024);
+  Serial.flush(); Serial.end(); Serial.setRxBufferSize(1024); Serial.begin(115200);   // ESPHome opens it only for sending
   auto &m = pico_mqtt::instance;
   m.configure(v[HOST], atoi(v[PORT].c_str()), v[USER], v[MQTT_PW], v[CLIENT], v[PREFIX]);
   m.set_callbacks([]() { lite::connected(); }, []() { lite::disconnected(); });

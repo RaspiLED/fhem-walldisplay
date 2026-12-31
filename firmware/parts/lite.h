@@ -59,7 +59,10 @@ struct Plan {
 };
 static Plan plan;
 static const char *str(Ref r) { return plan.pool.c_str() + r; }
-static Ref keep(const std::string &s) { Ref r = plan.pool.size(); plan.pool += s; plan.pool += '\0'; return r; }
+static Ref keep(const std::string &s) {
+  if (plan.pool.capacity() < plan.pool.size() + s.size() + 1) plan.pool.reserve(plan.pool.size() + s.size() + 256);   // small steps instead of doubling
+  Ref r = plan.pool.size(); plan.pool += s; plan.pool += '\0'; return r;
+}
 
 static std::string home_name, prefix, problem, weather, ip;
 static float outdoor = NAN;
@@ -429,6 +432,7 @@ static std::string read_room(int r, const std::string &t) {
   if (plan.rev != (x["rev"] | "")) return "";   // belongs to another plan
   JsonArray list = x["elements"].as<JsonArray>();
   if (list.size() > MAX_PER_ROOM || plan.elements.size() + list.size() > MAX_ELEMENTS) return "too many";
+  plan.elements.reserve(plan.elements.size() + list.size());
   for (JsonObject o : list) {
     std::string type = o["type"] | "", field = o["field"] | "", device = o["device"] | "", n; Element e{};
     int k = 0;
@@ -505,6 +509,7 @@ static void on_message(const std::string &topic, const std::string &t) {
       all = all && plan.rooms[r].here;
     }
     if (all && bad.empty()) {
+      plan.pool.shrink_to_fit(); plan.climates.shrink_to_fit();
       std::stable_sort(plan.elements.begin(), plan.elements.end(), [](const Element &a, const Element &b) { return a.room < b.room; });
       plan.complete = true; incoming_since = 0; attempts = 0; dirty = true;
       ESP_LOGI(LOG, "Plan complete, %u elements, %u bytes of texts", (unsigned) plan.elements.size(), (unsigned) plan.pool.size());
