@@ -1,0 +1,51 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Instead of common.yaml for the Raspberry Pi Pico W. By JoWiemann from the FHEM forum, not tested on a real board yet.
+# ESPHome has no MQTT for this chip, so the library PubSubClient does it. There is no setup page, no self test and no stored plan:
+# Wi-Fi and FHEM must be built in, see example-pico.yaml.
+substitutions:
+  mqtt_client: "&pico_mqtt::instance"
+
+esphome:
+  name: ${device_name}
+  friendly_name: ${friendly_name}
+  libraries: ["WiFi", "knolleary/PubSubClient@2.8"]
+  platformio_options:
+    lib_compat_mode: soft   # PubSubClient does not name this chip, but works with it
+  includes: [parts/texts.h, parts/guest.h, parts/pico_mqtt.h, parts/rooms.h, parts/self_test.h, parts/remote_test.h, parts/settings.h, parts/pico_portal.h]
+  on_boot:
+    - priority: 600
+      then:
+        - lambda: |-
+            const char *built_in[settings::COUNT] = {
+              R"x(${wifi_ssid})x", R"x(${wifi_password})x", R"x(${mqtt_broker})x", "${mqtt_port}", R"x(${mqtt_user})x", R"x(${mqtt_password})x",
+              "${mqtt_client_id}", "${mqtt_prefix}", "${home_name}", "", "${weather_source}", "${language}",
+              R"x(${guest_ssid})x", R"x(${guest_wifi_passwords})x", "${guest_change_minutes}", "", ""};
+            using namespace settings;
+            for (int i = 0; i < COUNT; i++) v[i] = built_in[i];
+            rooms::zoom = ${zoom};
+            rooms::lang = v[LANGUAGE] == "en" ? rooms::EN : rooms::DE;
+            pico_mqtt::instance.configure(v[HOST], atoi(v[PORT].c_str()), v[USER], v[MQTT_PW], v[CLIENT], v[PREFIX]);
+            pico_mqtt::instance.set_callbacks([]() { rooms::connected(); }, []() { rooms::disconnected(); });
+
+packages:
+  pages: !include pages.yaml
+
+logger:
+  level: INFO
+
+json:
+
+wifi:
+  ssid: ${wifi_ssid}
+  password: ${wifi_password}
+  power_save_mode: none
+
+ota:
+  - platform: esphome
+    id: updates
+    password: ${ota_password}
+
+interval:
+  - interval: 20ms
+    then:
+      - lambda: pico_mqtt::instance.loop(wifi::global_wifi_component->is_connected());

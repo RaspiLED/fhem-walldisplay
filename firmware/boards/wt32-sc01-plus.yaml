@@ -1,0 +1,65 @@
+# Wireless-Tag WT32-SC01 Plus: ST7796UI display 320 x 480 (8-bit parallel), FT6336U touch, 16 MB flash, 2 MB PSRAM
+# By JoWiemann from the FHEM forum. Not tested on a real board yet.
+# There is no BOOT key for the setup page: GPIO0 belongs to the display. Change settings over USB, see docs/en/guide.md.
+substitutions:
+  zoom: 1.5   # texts and keys, see the Waveshare board
+
+esp32:
+  variant: esp32s3
+  board: esp32-s3-devkitc-1
+  flash_size: 16MB
+  framework:
+    type: esp-idf
+
+psram:
+  mode: quad
+  speed: 80MHz
+
+i2c:
+  sda: GPIO6
+  scl: GPIO5
+  frequency: 400kHz
+
+touchscreen:
+  - platform: ft63x6
+    id: touch
+    display: lcd
+    interrupt_pin: GPIO7
+    update_interval: 30ms
+    on_touch:
+      - lambda: 'if (rooms::test_mode) ESP_LOGI("touch", "Real touch at %d, %d", touch.x, touch.y);'
+
+spi:
+  type: octal
+  clk_pin: GPIO47
+  data_pins:
+    - GPIO9
+    - {number: GPIO46, ignore_strapping_warning: true}
+    - {number: GPIO3, ignore_strapping_warning: true}
+    - GPIO8
+    - GPIO18
+    - GPIO17
+    - GPIO16
+    - GPIO15
+
+output:
+  - platform: ledc
+    pin: {number: GPIO45, ignore_strapping_warning: true}
+    id: backlight_pwm
+    frequency: 150Hz
+
+light:
+  - platform: monochromatic
+    output: backlight_pwm
+    name: Backlight
+    id: backlight
+    restore_mode: ALWAYS_ON
+    gamma_correct: 1   # 10 % for dimming stays visible
+
+display:
+  - platform: mipi_spi
+    id: lcd
+    model: WT32-SC01-PLUS   # brings reset GPIO4 and data/command GPIO0
+    rotation: 0
+    auto_clear_enabled: false
+    update_interval: never

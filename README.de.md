@@ -43,6 +43,8 @@ So geht es weiter: [Firmware aufspielen](docs/de/anleitung.md#3-firmware-aufspie
 | [Waveshare ESP32-C6-Touch-LCD-1.47](hardware/waveshare-esp32-c6-touch-lcd-1.47.de.md) | 172 x 320, Touch | täglich in Betrieb |
 | [AZ-Touch mit ESP32](hardware/az-touch-esp32.de.md) | 240 x 320, Touch | läuft bei einem Tester, Rückmeldungen willkommen |
 | [ESP32 TFT Combiner](hardware/esp32-tft-combiner.de.md) | 320 x 480, Touch | noch nicht auf echtem Gerät getestet, Tester willkommen |
+| [WT32-SC01 Plus](hardware/wt32-sc01-plus.de.md) | 320 x 480, Touch | noch nicht auf echtem Gerät getestet, selbst bauen |
+| [Pico-ResTouch-LCD-3.5 mit Raspberry Pi Pico W](hardware/pico-restouch-lcd-3.5.de.md) | 320 x 480, Touch | noch nicht auf echtem Gerät getestet, selbst bauen, ohne Einrichtungsseite |
 
 Ein anderes Board braucht eine weitere Datei in [`firmware/boards`](firmware/boards), siehe [Anleitung](docs/de/anleitung.md#anderes-board).
 
@@ -80,5 +82,6 @@ Die eigenen Daten gehören in `firmware/secrets.yaml` und `firmware/<name>-house
 - Touch-Treiber `axs5106l` und Startsequenz des Displays: MIT, von [Jogyjo](https://github.com/Jogyjo/esphome-waveshare-esp32-c6-touch-lcd-1.47) ([Text](LICENSES/MIT-Jogyjo.txt)), auf Grundlage von [Monitor-Buddy](https://github.com/IdefixRC/Monitor-Buddy) von IdefixRC ([Text](LICENSES/MIT-Monitor-Buddy.txt))
 - Die fertige Firmware enthält weitere freie Software und Schriften, deren Lizenzen liegen bei jedem Release in `licenses.zip`
 - Alles andere: GNU GPL Version 2 oder später
+- Anpassung für WT32-SC01 Plus und Pico-ResTouch: JoWiemann aus dem FHEM-Forum. Beim Pico lädt ESPHome die Bibliothek [PubSubClient](https://github.com/knolleary/pubsubclient) (MIT, Nick O’Leary) dazu
 
 Ohne jede Gewährleistung. Kein offizieller Teil von FHEM, ESPHome oder Waveshare. Idee, Test und Betrieb: RaspiLED, entstanden mit Hilfe von Claude (KI).

@@ -1,0 +1,28 @@
+# Copy this file (e.g. to pico-house.yaml), change the values and build it:
+#   esphome run pico-house.yaml
+# Passwords belong in secrets.yaml, see secrets.example.yaml.
+# Raspberry Pi Pico W: there is no setup page, so everything has to be entered here before building.
+substitutions:
+  device_name: wall-display          # host name, lower case letters, digits and -
+  friendly_name: Wall Display
+  mqtt_broker: 192.0.2.10            # address of FHEM with its MQTT2_SERVER
+  mqtt_port: "1883"
+  mqtt_client_id: wall_display       # the same as in: define ... MQTT2_DEVICE wall_display
+  mqtt_prefix: wall-display          # start of all topics
+  language: de                       # de or en, until the first plan arrives
+  home_name: FHEM                    # name of the home automation on the status page
+  timezone: Europe/Berlin
+  weather_source: ""                 # credit for the weather data on the home page, e.g. "Datenbasis: Deutscher Wetterdienst"
+  guest_ssid: Example-Guest
+  guest_change_minutes: "0"          # monthly passwords: minutes after midnight on the first when the new one starts
+  # from secrets.yaml
+  wifi_ssid: !secret wifi_ssid
+  wifi_password: !secret wifi_password
+  mqtt_user: !secret mqtt_user
+  mqtt_password: !secret mqtt_password
+  ota_password: !secret ota_password
+  guest_wifi_passwords: !secret guest_wifi_passwords
+
+packages:
+  common: !include pico-common.yaml
+  board: !include boards/pico-restouch-lcd-3.5.yaml

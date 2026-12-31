@@ -1,6 +1,9 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Wall display for FHEM (or any home automation that speaks docs/en/protocol.md).
 # Nothing in here belongs to a certain house or board, see example-house.yaml and boards/.
+substitutions:
+  mqtt_client: id(mqttc)
+
 esphome:
   name: ${device_name}
   friendly_name: ${friendly_name}
@@ -17,31 +20,9 @@ esphome:
             for (int i = 0; i < settings::COUNT; i++) settings::v[i] = built_in[i];
             rooms::zoom = ${zoom};
             portal::apply(id(mqttc), id(updates));
-    - priority: -200
-      then:
-      - lambda: |-
-          rooms::place_guest(id(guest_paper), id(guest_qr), id(guest_ssid), id(guest_pw), id(guest_until));
-          rooms::build(id(tiles), id(t_home), id(t_room), id(t_list), id(t_watch), id(t_status),
-                       rooms::Fonts{id(font_title)->get_lv_font(), id(font_clock)->get_lv_font(), id(font_big)->get_lv_font(), id(font_weather)->get_lv_font(),
-                                    id(font_small)->get_lv_font(), id(font_clock_large)->get_lv_font(), id(font_symbols)->get_lv_font(), &lv_font_montserrat_${(20 * zoom) | round | int},
-                                    id(logo)->get_lv_image_dsc(), settings::v[settings::SOURCE].c_str()},
-                       id(mqttc), settings::v[settings::HOME],
-                       []() { guest::shown = "-"; id(show_guest).execute(); });
-          // Dimming, see rooms::check_dim(). Afterwards the backlight is as bright as before
-          rooms::stay_awake = []() { return portal::active; };
-          rooms::backlight = [](int percent) {
-            static float before = 1;
-            static bool dimmed = false;
-            auto *l = id(backlight);
-            if (percent >= 0 && !dimmed) { before = l->remote_values.is_on() ? l->remote_values.get_brightness() : 0; dimmed = true; }
-            else if (percent < 0) { if (!dimmed) return; dimmed = false; }
-            float to = percent < 0 ? before : std::min(before, percent / 100.0f);
-            auto c = l->make_call();
-            c.set_state(to > 0); if (to > 0) c.set_brightness(to);
-            c.set_transition_length(percent < 0 ? 0 : 1000); c.set_save(false); c.perform();
-          };
-          remote_test::setup(id(t_home));
-          portal::start();
+
+packages:
+  pages: !include pages.yaml
 
 logger:
   level: INFO
@@ -74,13 +55,6 @@ mqtt:
   on_disconnect:
     - lambda: rooms::disconnected();
 
-time:
-  - platform: sntp
-    id: clock_time
-    timezone: ${timezone}
-    on_time_sync:
-      - script.execute: show_guest
-
 # Screenshots, simulated taps and the self test. Compiled in only if enabled, and even then off until debug is switched on
 remote_test:
   enabled: ${remote_test}
@@ -89,184 +63,3 @@ interval:
   - interval: 20ms
     then:
       - lambda: remote_test::loop(); portal::loop(); usb::loop();
-  - interval: 1s
-    then:
-      - lambda: |-
-          auto t = id(clock_time).now();
-          auto *w = wifi::global_wifi_component;
-          bool ok = w->is_connected();
-          rooms::tick(t.is_valid() ? (int64_t) t.timestamp : 0, t.hour, t.minute, t.day_of_week - 1, t.day_of_month, t.month,
-                      ok, id(ip).state, ok ? w->wifi_rssi() : 0);
-  - interval: 30s
-    then:
-      - script.execute: show_guest
-
-text_sensor:
-  - platform: wifi_info
-    ip_address: {id: ip, internal: true}
-
-script:
-  - id: turn_page
-    parameters: {by: int}
-    then:
-      - lambda: rooms::turn(by);
-  - id: enter_setup
-    then:
-      - logger.log: "Setup requested"
-      - lambda: portal::enter();
-  - id: show_guest
-    then:
-      - lambda: |-
-          auto t = id(clock_time).now();
-          guest::update(settings::v[settings::GUEST_PW], t.is_valid() ? t.timestamp : 0, atoi(settings::v[settings::GUEST_MIN].c_str()));
-          if (guest::changed) rooms::set_guest(guest::now.state != guest::NONE, guest::now.state == guest::WAIT);
-      - if:
-          condition:
-            lambda: 'return guest::changed && guest::now.state == guest::VALID;'
-          then:
-            - lvgl.qrcode.update: {id: guest_qr, text: !lambda 'return guest::qr_text(settings::v[settings::GUEST_SSID], guest::now.password);'}
-            - lvgl.widget.show: [guest_paper, guest_qr]
-            - lvgl.label.update: {id: guest_ssid, text: !lambda 'return settings::v[settings::GUEST_SSID];'}
-            - lvgl.label.update: {id: guest_pw, text: !lambda 'return guest::now.password;'}
-            - lvgl.label.update: {id: guest_until, text: !lambda 'return guest::now.until;'}
-      - if:
-          condition:
-            lambda: 'return guest::changed && guest::now.state != guest::VALID;'
-          then:
-            - lvgl.widget.hide: guest_qr
-            - lvgl.label.update: {id: guest_pw, text: ""}
-            - lvgl.label.update: {id: guest_until, text: ""}
-            - lvgl.label.update: {id: guest_ssid, text: !lambda 'return guest::now.problem();'}
-            - if:
-                condition:
-                  lambda: 'return guest::now.state == guest::NONE;'
-                then: [{lvgl.widget.hide: guest_paper}]
-                else: [{lvgl.widget.show: guest_paper}]
-
-# Shown while there is nothing to show yet. License of the picture: images/fhem-logo.svg
-image:
-  - {file: images/fhem-logo.svg, id: logo, resize: "${(124 * zoom) | round | int}x${(124 * zoom) | round | int}", type: RGB565, transparency: alpha_channel}
-
-# zoom comes from the board file, see boards/
-font:
-  - file: "gfonts://Roboto"
-    id: font_text
-    size: ${(16 * zoom) | round | int}
-    glyphsets: [GF_Latin_Core]
-  - file: "gfonts://Roboto@700"
-    id: font_title
-    size: ${(16 * zoom) | round | int}
-    glyphsets: [GF_Latin_Core]
-
-  - file: "gfonts://Roboto@700"
-    id: font_clock
-    size: ${(42 * zoom) | round | int}
-    glyphs: "0123456789:-"
-  - file: "gfonts://Roboto@700"   # clock without weather and guest Wi-Fi
-    id: font_clock_large
-    size: ${(60 * zoom) | round | int}
-    glyphs: "0123456789:-"
-  - file: "gfonts://Roboto"
-    id: font_big
-    size: ${(32 * zoom) | round | int}
-    glyphs: "0123456789.,-°"
-  - file: "gfonts://Roboto"
-    id: font_small
-    size: ${(10 * zoom) | round | int}
-    glyphsets: [GF_Latin_Core]
-  # Weather symbols: sunny, clear_night, partly_cloudy, cloudy, rain, snow, thunderstorm, fog
-  - file: "gfonts://Material Symbols Outlined"
-    id: font_weather
-    size: ${(48 * zoom) | round | int}
-    glyphs: ["\uE81A", "\uF159", "\uF172", "\uE2BD", "\uF176", "\uE2CD", "\uEBDB", "\uE818"]
-  # Overview on the home page: lightbulb, power, roller_shades, thermostat, door_front, bolt
-  - file: "gfonts://Material Symbols Outlined"
-    id: font_symbols
-    size: ${(20 * zoom) | round | int}
-    glyphs: ["\uE0F0", "\uE63C", "\uEC12", "\uE1FF", "\uEFFC", "\uEA0B"]
-
-lvgl:
-  displays: [lcd]
-  touchscreens: [touch]
-  default_font: font_text
-  pages:
-    - id: main_page
-      bg_color: 0x000000
-      scrollable: false
-      widgets:
-        # Tile view: the page follows the finger. If a swipe starts on a key, LVGL cancels the key press,
-        # so nothing is switched.
-        - tileview:
-            id: tiles
-            width: 100%
-            height: 100%
-            bg_color: 0x000000
-            scrollbar_mode: "OFF"
-            on_value:
-              - lambda: |-
-                  rooms::tile_changed(tile == id(t_home) ? rooms::HOME : tile == id(t_list) ? rooms::LIST : tile == id(t_room) ? rooms::ROOM : tile == id(t_watch) ? rooms::WATCH : rooms::STATUS);
-            tiles:
-              - id: t_home
-                row: 0
-                column: 0
-                dir: HOR
-                bg_color: 0x000000
-                bg_opa: COVER
-                widgets:
-                  # Top: clock, date and weather (parts/rooms.h). Bottom: white for the QR code. Without guest Wi-Fi an overview of the house. Sizes and places come from parts/rooms.h
-                  - obj: {id: guest_paper, hidden: true, bg_color: 0xFFFFFF, bg_opa: COVER, border_width: 0, radius: 0, pad_all: 0, scrollable: false}
-                  - qrcode: {id: guest_qr, size: 148, dark_color: 0x000000, light_color: 0xFFFFFF, text: "empty", hidden: true}
-                  - label: {id: guest_ssid, text: "", text_color: 0x000000}
-                  - label: {id: guest_pw, text: "", text_color: 0x000000}
-                  # A tap anywhere on the home page turns the page
-                  - obj:
-                      width: 100%
-                      height: 100%
-                      bg_opa: TRANSP
-                      border_width: 0
-                      radius: 0
-                      pad_all: 0
-                      scrollable: false
-                      on_short_click:
-                        - script.execute: {id: turn_page, by: 1}
-                  - !include {file: parts/arrow-left.yaml, vars: {color: "0xFFFFFF"}}
-                  - !include {file: parts/arrow-right.yaml, vars: {color: "0xFFFFFF"}}
-              # The content of these tiles comes from parts/rooms.h
-              - id: t_list
-                row: 0
-                column: 1
-                dir: HOR
-                bg_color: 0x000000
-                bg_opa: COVER
-                widgets:
-                  - !include {file: parts/arrow-left.yaml, vars: {color: "0xFFFFFF"}}
-                  - !include {file: parts/arrow-right.yaml, vars: {color: "0xFFFFFF"}}
-              # lies below the list of rooms and is only reached from there
-              - id: t_room
-                row: 1
-                column: 1
-                dir: TOP
-                bg_color: 0x000000
-                bg_opa: COVER
-                widgets:
-                  - !include {file: parts/arrow-left.yaml, vars: {color: "0xFFFFFF"}}
-                  - !include {file: parts/arrow-right.yaml, vars: {color: "0xFFFFFF"}}
-              - id: t_watch
-                row: 0
-                column: 2
-                dir: HOR
-                bg_color: 0x000000
-                bg_opa: COVER
-                widgets:
-                  - !include {file: parts/arrow-left.yaml, vars: {color: "0xFFFFFF"}}
-                  - !include {file: parts/arrow-right.yaml, vars: {color: "0xFFFFFF"}}
-              - id: t_status
-                row: 0
-                column: 3
-                dir: HOR
-                bg_color: 0x000000
-                bg_opa: COVER
-                widgets:
-                  - label: {id: guest_until, text: "", text_color: 0xA0A0A0}
-                  - !include {file: parts/arrow-left.yaml, vars: {color: "0xFFFFFF"}}
-                  - !include {file: parts/arrow-right.yaml, vars: {color: "0xFFFFFF"}}

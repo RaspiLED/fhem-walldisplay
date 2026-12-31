@@ -1,3 +1,4 @@
+2026-12-31 boards WT32-SC01 Plus and Pico-ResTouch-LCD-3.5 with Raspberry Pi Pico W by JoWiemann (not tested on real boards yet)
 2026-12-31 help of 98_WallDisplay.pm and guides completed: readings, limits, help for displayRoom, displayName, displayOptions and displayMonitor, MQTT without a password
 2026-12-31 tools/usb_setup.py --ota-password sets the password for updates over Wi-Fi over USB
 2026-12-31 firmware 0.10.0, 98_WallDisplay.pm 1.3.0: rooms without floors, attribute dim darkens the display or switches it off after a while, attributes explained with examples

@@ -43,6 +43,8 @@ Next step: [install the firmware](docs/en/guide.md#3-install-the-firmware). The 
 | [Waveshare ESP32-C6-Touch-LCD-1.47](hardware/waveshare-esp32-c6-touch-lcd-1.47.md) | 172 x 320, touch | in daily use |
 | [AZ-Touch with ESP32](hardware/az-touch-esp32.md) | 240 x 320, touch | runs for one tester, reports welcome |
 | [ESP32 TFT Combiner](hardware/esp32-tft-combiner.md) | 320 x 480, touch | not tested on a real board yet, testers welcome |
+| [WT32-SC01 Plus](hardware/wt32-sc01-plus.md) | 320 x 480, touch | not tested on a real board yet, build it yourself |
+| [Pico-ResTouch-LCD-3.5 with a Raspberry Pi Pico W](hardware/pico-restouch-lcd-3.5.md) | 320 x 480, touch | not tested on a real board yet, build it yourself, no setup page |
 
 Another board needs one more file in [`firmware/boards`](firmware/boards), see the [guide](docs/en/guide.md#another-board).
 
@@ -80,5 +82,6 @@ Your own data belongs in `firmware/secrets.yaml` and `firmware/<name>-house.yaml
 - Touch driver `axs5106l` and the start sequence of the display: MIT, from [Jogyjo](https://github.com/Jogyjo/esphome-waveshare-esp32-c6-touch-lcd-1.47) ([text](LICENSES/MIT-Jogyjo.txt)), based on [Monitor-Buddy](https://github.com/IdefixRC/Monitor-Buddy) by IdefixRC ([text](LICENSES/MIT-Monitor-Buddy.txt))
 - The ready-made firmware contains more free software and fonts, their licenses are in `licenses.zip` of every release
 - Everything else: GNU GPL version 2 or later
+- Port to the WT32-SC01 Plus and the Pico-ResTouch: JoWiemann from the FHEM forum. For the Pico ESPHome also loads the library [PubSubClient](https://github.com/knolleary/pubsubclient) (MIT, Nick O'Leary)
 
 Without any warranty. Not an official part of FHEM, ESPHome or Waveshare. Idea, test and operation: RaspiLED, written with the help of Claude (AI).

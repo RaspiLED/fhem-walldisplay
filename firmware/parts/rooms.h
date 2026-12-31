@@ -8,11 +8,18 @@
 #include <functional>
 #include <string>
 #include <vector>
+#include "esphome/core/defines.h"
+#ifdef USE_ESP32
 #include <nvs.h>
+#endif
 #include "esphome/core/hal.h"
 #include "esphome/core/log.h"
 #include "esphome/components/json/json_util.h"
+#ifdef USE_MQTT
 #include "esphome/components/mqtt/mqtt_client.h"
+#else
+#include "pico_mqtt.h"   // ESPHome has no MQTT for the Raspberry Pi Pico
+#endif
 #include "texts.h"
 
 namespace rooms {
@@ -96,7 +103,12 @@ static std::string home_name, prefix, plan_problem, weather;
 static float outdoor = NAN;
 static uint32_t last_alive = 0;
 static int64_t now_ts = 0;   // Unix time, 0 while the clock is not set
-static esphome::mqtt::MQTTClientComponent *mqtt_;
+#ifdef USE_MQTT
+using MqttClient = esphome::mqtt::MQTTClientComponent;
+#else
+using MqttClient = pico_mqtt::Client;
+#endif
+static MqttClient *mqtt_;
 static std::function<void()> language_changed;
 
 struct Fonts { const lv_font_t *title, *clock, *big, *icons, *small, *clock_large, *symbols, *keys; const lv_image_dsc_t *logo; const char *source = ""; };   // source: credit for the weather data
@@ -628,6 +640,7 @@ static bool complete(const Plan &p) {
 // ---------- Plan in flash: overview and room messages, one per line ----------
 static std::string one_line(std::string s) { for (char &c : s) if (c == '\n' || c == '\r') c = ' '; return s; }
 
+#ifdef USE_ESP32
 static void save() {
   std::string t = one_line(plan.raw) + "\n";
   for (auto &r : plan.rooms) t += one_line(r.raw) + "\n";
@@ -637,6 +650,9 @@ static void save() {
   nvs_close(h);
   if (ok) ESP_LOGI(LOG, "Plan stored, %u bytes", (unsigned) t.size()); else ESP_LOGE(LOG, "Plan not stored");
 }
+#else   // the Pico does not store the plan, it comes from home after every start
+static void save() {}
+#endif
 // The raw text is only needed for save()
 static void drop_raw() {
   std::string().swap(plan.raw);
@@ -660,6 +676,7 @@ static void activate(Plan &p) {
 }
 
 static void load() {
+#ifdef USE_ESP32
   nvs_handle_t h; size_t n = 0; std::string t;
   if (nvs_open("roomplan", NVS_READONLY, &h) != ESP_OK) return;
   if (nvs_get_blob(h, "plan", nullptr, &n) == ESP_OK && n > 0 && n < 60000) {
@@ -677,6 +694,7 @@ static void load() {
     row++;
   }
   if (complete(p)) { activate(p); drop_raw(); }
+#endif
 }
 
 // ---------- MQTT ----------
@@ -930,7 +948,7 @@ static void place_guest(lv_obj_t *paper, lv_obj_t *qr, lv_obj_t *ssid, lv_obj_t 
 }
 
 static void build(lv_obj_t *tiles, lv_obj_t *t_home, lv_obj_t *t_room, lv_obj_t *t_list, lv_obj_t *t_watch, lv_obj_t *t_status, const Fonts &f,
-                  esphome::mqtt::MQTTClientComponent *mqtt, const std::string &home, std::function<void()> on_language) {
+                  MqttClient *mqtt, const std::string &home, std::function<void()> on_language) {
   tiles_ = tiles; mqtt_ = mqtt; home_name = home; language_changed = on_language;
   prefix = mqtt->get_topic_prefix().c_str(); fonts = f;
   const int w = content(), b = w * 42 / 146;

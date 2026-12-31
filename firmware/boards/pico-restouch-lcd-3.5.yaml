@@ -1,0 +1,57 @@
+# Waveshare Pico-ResTouch-LCD-3.5 with a Raspberry Pi Pico W: ILI9488 display 320 x 480 (SPI with shift register), XPT2046 touch
+# By JoWiemann from the FHEM forum. Not tested on a real board yet. Belongs to pico-common.yaml, not to common.yaml.
+# Red and blue swapped: add color_order: BGR or RGB to the display. Light and dark swapped: invert_colors: false.
+substitutions:
+  zoom: 1.5   # texts and keys, see the Waveshare board
+
+rp2:
+  board: rpipicow   # Pico 2 W: rpipico2w
+
+spi:
+  clk_pin: GPIO10
+  mosi_pin: GPIO11
+  miso_pin: GPIO12
+
+output:
+  - platform: rp2040_pwm
+    pin: GPIO13
+    id: backlight_pwm
+
+light:
+  - platform: monochromatic
+    output: backlight_pwm
+    name: Backlight
+    id: backlight
+    restore_mode: ALWAYS_ON
+    gamma_correct: 1   # 10 % for dimming stays visible
+
+display:
+  - platform: mipi_spi
+    id: lcd
+    model: ILI9488
+    spi_16: true
+    pixel_mode: 16bit
+    dimensions: {width: 320, height: 480}
+    cs_pin: GPIO9
+    dc_pin: GPIO8
+    reset_pin: GPIO15
+    data_rate: 20MHz
+    invert_colors: true
+    auto_clear_enabled: false
+    update_interval: never
+
+touchscreen:
+  - platform: xpt2046
+    id: touch
+    display: lcd
+    cs_pin: GPIO16
+    interrupt_pin: GPIO17
+    update_interval: 50ms
+    threshold: 400
+    # Guessed. If the touch does not hit, the log shows "Real touch at" in test mode
+    calibration: {x_min: 280, x_max: 3860, y_min: 340, y_max: 3860}
+    on_touch:
+      - lambda: 'ESP_LOGD("touch", "Touch at %d, %d, raw %d, %d", touch.x, touch.y, touch.x_raw, touch.y_raw);'
+
+lvgl:
+  buffer_size: 8%   # little RAM
