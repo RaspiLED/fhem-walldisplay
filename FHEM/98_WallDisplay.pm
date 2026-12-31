@@ -18,14 +18,19 @@ package main;
 use strict;
 use warnings;
 use Digest::MD5 qw(md5_hex);
+use Digest::SHA qw(sha256_hex);
+use IO::Socket::INET;
 use JSON::PP ();
 use Encode ();
+use Blocking;
+use HttpUtils;
 
 our (%defs, %attr, %modules, $init_done, $unicodeEncoding, $readingFnAttributes);
 
-my $WallDisplay_Version  = "1.3.0";
+my $WallDisplay_Version  = "1.4.0";
 my $WallDisplay_Protocol = 3;
 my $WallDisplay_MaxBytes = 2048;
+my $WallDisplay_Repo     = "RaspiLED/fhem-walldisplay";   # the only source of set ota
 my @WallDisplay_DevAttr  = ("displayRoom", "displayName", "displayOptions:textField-long", "displayMonitor:textField-long");
 
 # class: order on the display. dim: brightness is shown and can be set.
@@ -47,6 +52,8 @@ sub WallDisplay_Initialize {
   my ($hash) = @_;
   $hash->{DefFn}    = "WallDisplay_Define";
   $hash->{UndefFn}  = "WallDisplay_Undef";
+  $hash->{DeleteFn} = "WallDisplay_Delete";
+  $hash->{RenameFn} = "WallDisplay_Rename";
   $hash->{SetFn}    = "WallDisplay_Set";
   $hash->{GetFn}    = "WallDisplay_Get";
   $hash->{AttrFn}   = "WallDisplay_Attr";
@@ -74,6 +81,22 @@ sub WallDisplay_Define {
 sub WallDisplay_Undef {
   my ($hash) = @_;
   RemoveInternalTimer($hash);
+  RemoveInternalTimer("$hash->{NAME}:ota");
+  BlockingKill($hash->{helper}{ota}) if $hash->{helper}{ota};
+  return;
+}
+
+sub WallDisplay_Delete {
+  my ($hash, $name) = @_;
+  setKeyValue("WallDisplay_ota_$name", undef);
+  return;
+}
+
+sub WallDisplay_Rename {
+  my ($new, $old) = @_;
+  my (undef, $pw) = getKeyValue("WallDisplay_ota_$old");
+  setKeyValue("WallDisplay_ota_$new", $pw);
+  setKeyValue("WallDisplay_ota_$old", undef);
   return;
 }
 
@@ -992,6 +1015,194 @@ sub WallDisplay_TestEnd {
   return;
 }
 
+# ---------------------------------------------------------------- Update over Wi-Fi
+# FHEM fetches the release from GitHub and hands it to the display with the protocol of ESPHome (port 3232).
+
+sub WallDisplay_OtaState {
+  my ($hash, $state, $info) = @_;
+  readingsBeginUpdate($hash);
+  readingsBulkUpdate($hash, "ota", $state);
+  readingsBulkUpdate($hash, "otaInfo", $info) if defined($info);
+  readingsEndUpdate($hash, 1);
+  return;
+}
+
+sub WallDisplay_OtaStart {
+  my ($hash, @a) = @_;
+  my ($name, $io) = ($hash->{NAME}, $hash->{TRANSPORT});
+  my ($version, $board) = ("latest", ReadingsVal($io, "info_board", ""));
+  foreach (@a) {
+    if    (/^\d+\.\d+\.\d+$/)              { $version = $_; }
+    elsif (/^[a-z][a-z0-9.-]{3,50}$/)      { $board = $_ if $board eq ""; return "The display says it is $board" if $board ne $_; }
+    else { return "Usage: set $name ota [<version>] [<board>]"; }
+  }
+  return "$name is disabled" if IsDisabled($name);
+  return "An update is already running" if $hash->{helper}{ota} || $hash->{helper}{otaWait};
+  my ($err, $pw) = getKeyValue("WallDisplay_ota_$name");
+  return "Set the password first: set $name otaPassword <the one entered on the display>" if $err || !defined($pw) || $pw eq "";
+  my $ip = ReadingsVal($io, "info_ip", "");
+  return "The address of the display is unknown, $io needs the reading info_ip" if $ip !~ /^\d{1,3}(?:\.\d{1,3}){3}$/;
+  return "The display is offline" if ReadingsVal($io, "status", "") eq "offline";
+  return "This firmware does not tell its board yet, name it: set $name ota <board>, for example waveshare-esp32-c6-touch-lcd-1.47" if $board eq "";
+  $hash->{helper}{ota} = BlockingCall("WallDisplay_OtaRun", join("|", $name, $version, $board, $ip, ReadingsVal($io, "info_version", "")),
+    "WallDisplay_OtaDone", 600, "WallDisplay_OtaAborted", $hash);
+  return "Cannot start the update" if !$hash->{helper}{ota};
+  WallDisplay_OtaState($hash, "running", "looking for the firmware");
+  return;
+}
+
+# In a process of its own. Returns name|state|version|text
+sub WallDisplay_OtaRun {
+  my ($name, $version, $board, $ip, $now) = split(/\|/, $_[0], -1);
+  my ($state, $text) = ("failed", "");
+  my $ok = eval {
+    my $api = "https://api.github.com/repos/$WallDisplay_Repo/releases/" . ($version eq "latest" ? "latest" : "tags/v$version");
+    my $rel = eval { JSON::PP->new->utf8->decode(WallDisplay_OtaGet($api)) } // die(($@ =~ /404/ ? "there is no release $version" : $@) . "\n");
+    ($version) = ($rel->{tag_name} // "") =~ /^v(\d+\.\d+\.\d+)$/ or die "the release has an unexpected name\n" if $version eq "latest";
+    if ($_[0] =~ /\|latest\|/ && $version eq $now) { ($state, $text) = ("current", "version $version is already the latest one"); return 1; }
+    my $file = "walldisplay-$version-$board-ota.bin";
+    my %url  = map { ($_->{name} // "") => $_->{browser_download_url} } @{$rel->{assets} // []};
+    die "release $version has no file for $board\n" if !$url{$file} || !$url{SHA256SUMS};
+    foreach ($url{$file}, $url{SHA256SUMS}) { die "unexpected address $_\n" if index($_, "https://github.com/$WallDisplay_Repo/releases/download/") != 0; }
+    my ($sum) = WallDisplay_OtaGet($url{SHA256SUMS}) =~ /^([0-9a-f]{64}) [ *]\Q$file\E\r?$/m or die "no checksum for $file\n";
+    my $bin = WallDisplay_OtaGet($url{$file});
+    die "the checksum of $file is wrong\n" if sha256_hex($bin) ne $sum;
+    my (undef, $pw) = getKeyValue("WallDisplay_ota_$name");
+    WallDisplay_OtaUpload($ip, 3232, $pw, $bin, sub { BlockingInformParent("WallDisplay_OtaProgress", [$name, $version, $_[0]], 0); });
+    ($state, $text) = ("restarting", "version $version is on the display, leave it alone for 90 seconds");
+    return 1;
+  };
+  $text = $@ || "unknown error" if !$ok;
+  $text =~ s/[^ -~]+|[|'"\\]+/ /g;
+  $text =~ s/\s+$//;
+  return join("|", $name, $state, $version, $text);
+}
+
+sub WallDisplay_OtaGet {
+  my ($url) = @_;
+  my $p = { url => $url, timeout => 30, noshutdown => 1, header => "User-Agent: fhem-walldisplay", loglevel => 5,
+            sslargs => { SSL_verify_mode => 1, SSL_verifycn_scheme => "http" } };
+  my ($err, $data) = HttpUtils_BlockingGet($p);
+  die "$url: $err\n" if $err;
+  die "$url: HTTP $p->{code}\n" if ($p->{code} // 200) != 200;
+  die "$url: empty answer\n" if !defined($data) || $data eq "";
+  return $data;
+}
+
+my %WallDisplay_OtaErrors = (
+  0x81 => "the display cannot prepare its memory, restart it", 0x82 => "the password is wrong", 0x83 => "writing failed",
+  0x84 => "the display refuses the file, is it for this board?", 0x86 => "wrong size of the memory", 0x87 => "the file does not fit this board", 0x89 => "the file is too large",
+  0x8a => "the display has no room for updates, install it over USB", 0x8b => "the file arrived damaged", 0x94 => "the display wants encryption", 0x95 => "the display is busy with another update",
+);
+
+# Protocol version 1 and 2 of ESPHome, uncompressed, password as SHA256. Dies with a message.
+sub WallDisplay_OtaUpload {
+  my ($ip, $port, $pw, $bin, $progress) = @_;
+  local $SIG{PIPE} = "IGNORE";
+  my $s = IO::Socket::INET->new(PeerAddr => $ip, PeerPort => $port, Proto => "tcp", Timeout => 20)
+    or die "the display does not accept updates at $ip, is the password set there?\n";
+  binmode($s);
+  my $get = sub {
+    my ($n, $wait) = @_;
+    my $d = "";
+    while (length($d) < $n) {
+      my $r = "";
+      vec($r, fileno($s), 1) = 1;
+      die "the display does not answer\n" if select($r, undef, undef, $wait // 60) < 1;
+      sysread($s, $d, $n - length($d), length($d)) or die "the display closed the connection\n";
+      last if length($d) == 1 && ord($d) >= 0x80;
+    }
+    return $d;
+  };
+  my $expect = sub {
+    my ($code, $wait) = @_;
+    my $c = ord($get->(1, $wait));
+    die(($WallDisplay_OtaErrors{$c} // sprintf("the display reports error 0x%02x", $c)) . "\n") if $c >= 0x80;
+    die sprintf("unexpected answer 0x%02x\n", $c) if defined($code) && $c != $code;
+    return $c;
+  };
+  my $put = sub {
+    my ($d) = @_;
+    my $o = 0;
+    while ($o < length($d)) {
+      my $n = syswrite($s, $d, length($d) - $o, $o);
+      die "the connection was lost\n" if !$n;
+      $o += $n;
+    }
+  };
+  $put->("\x6c\x26\xf7\x5c\x45");
+  $expect->(0);
+  my $v = ord($get->(1));
+  die "unknown update protocol $v\n" if $v != 1 && $v != 2;
+  $put->("\x02");            # only the password as SHA256
+  $expect->(0x40);
+  my $auth = $expect->(undef);
+  if ($auth == 0x02) {
+    my $nonce = $get->(64);
+    my $own = sha256_hex(join(",", $$, gettimeofday(), map { rand() } 1 .. 8));
+    $put->($own);
+    $put->(sha256_hex($pw . $nonce . $own));
+    $expect->(0x41);
+  } elsif ($auth != 0x41) { die "unknown kind of password\n"; }
+  $put->(pack("N", length($bin)));
+  $expect->(0x42, 160);
+  $put->(md5_hex($bin));
+  $expect->(0x43);
+  my $shown = 0;
+  for (my $o = 0; $o < length($bin); $o += 8192) {
+    $put->(substr($bin, $o, 8192));
+    $expect->(0x47, 160) if $v == 2;
+    my $pct = int(10 * $o / length($bin)) * 10;
+    if ($progress && $pct > $shown) { $progress->($pct); $shown = $pct; }
+  }
+  $expect->(0x44, 160);
+  $expect->(0x45, 160);
+  eval { $put->("\x00") };       # the display restarts anyway
+  close($s);
+  return;
+}
+
+sub WallDisplay_OtaProgress {
+  my ($name, $version, $pct) = @_;
+  WallDisplay_OtaState($defs{$name}, "running", "version $version: $pct %") if $defs{$name} && $defs{$name}{helper}{ota};
+  return "";
+}
+
+sub WallDisplay_OtaDone {
+  my ($name, $state, $version, $text) = split(/\|/, $_[0], 4);
+  my $hash = $defs{$name} or return;
+  delete $hash->{helper}{ota};
+  Log3($name, $state eq "failed" ? 2 : 3, "$name: update over Wi-Fi: $text");
+  if ($state eq "restarting") {
+    $hash->{helper}{otaWait} = { version => $version, start => time() };
+    InternalTimer(gettimeofday() + 10, "WallDisplay_OtaCheck", "$name:ota", 0);   # not $hash, a new plan removes its timers
+  }
+  WallDisplay_OtaState($hash, $state, $text);
+  return;
+}
+
+sub WallDisplay_OtaAborted {
+  my ($hash, $why) = @_;
+  delete $hash->{helper}{ota};
+  WallDisplay_OtaState($hash, "failed", "aborted" . ($why ? ": $why" : ""));
+  return;
+}
+
+# The display reports its version after every start.
+sub WallDisplay_OtaCheck {
+  my ($name) = split(/:/, $_[0]);
+  my $hash = $defs{$name} or return;
+  my $w = $hash->{helper}{otaWait} or return;
+  my $io = $hash->{TRANSPORT};
+  my $is = ReadingsVal($io, "info_version", "");
+  my $new = time() - ReadingsAge($io, "info_version", 999999) > $w->{start};
+  if ($new && $is eq $w->{version}) { WallDisplay_OtaState($hash, "ok", "version $is is running"); }
+  elsif (time() - $w->{start} > 180) { WallDisplay_OtaState($hash, "failed", $new ? "the display still runs version $is" : "the display did not come back"); }
+  else { InternalTimer(gettimeofday() + 10, "WallDisplay_OtaCheck", $_[0], 0); return; }
+  delete $hash->{helper}{otaWait};
+  return;
+}
+
 # ---------------------------------------------------------------- set and get
 
 sub WallDisplay_Set {
@@ -1018,7 +1229,13 @@ sub WallDisplay_Set {
     return "Usage: set $name press <device> <up|down|toggle|stop|power|minus|plus|mode|fan>" if @a != 2 || $a[1] !~ /^(?:up|down|toggle|stop|power|minus|plus|mode|fan)$/;
     return WallDisplay_TestStart($hash, kind => "press", device => $a[0], key => $a[1]);
   }
-  return "Unknown argument $cmd, choose one of debug:on,off press selftest update:noArg";
+  return WallDisplay_OtaStart($hash, @a) if $cmd eq "ota";
+  if ($cmd eq "otaPassword") {
+    return "Usage: set $name otaPassword <password> | off" if !@a;
+    my $err = setKeyValue("WallDisplay_ota_$name", "@a" eq "off" ? undef : "@a");
+    return $err ? "Cannot save the password: $err" : undef;
+  }
+  return "Unknown argument $cmd, choose one of debug:on,off ota otaPassword press selftest update:noArg";
 }
 
 sub WallDisplay_Get {
@@ -1073,6 +1290,12 @@ define Panel WallDisplay Display_MQTT</pre>
   <b>Set</b>
   <ul>
     <li><a id="WallDisplay-set-debug"></a>debug on [minutes] | off<br>Remote access of the display for tests, 15 minutes if nothing else is given, at most 60.</li>
+    <li><a id="WallDisplay-set-ota"></a>ota [&lt;version&gt;] [&lt;board&gt;]<br>Installs the latest firmware release, or the given version, over Wi-Fi. FHEM fetches the file from
+        GitHub, compares its checksum and hands it to the display, which needs no internet itself. The settings are kept. Never happens by itself.
+        Needs a password for updates on the display, <code>otaPassword</code>, the reading info_ip and IO::Socket::SSL in Perl. Firmware before 0.11.0 does not tell its board, name it then:
+        <code>set &lt;name&gt; ota waveshare-esp32-c6-touch-lcd-1.47</code>. Leave the display alone for 90 seconds afterwards.
+        Result: readings ota (running, restarting, ok, current, failed) and otaInfo.</li>
+    <li><a id="WallDisplay-set-otaPassword"></a>otaPassword &lt;password&gt; | off<br>The password for updates that was entered on the display. It is saved in FHEM, but not in the configuration.</li>
     <li><a id="WallDisplay-set-selftest"></a>selftest [&lt;device&gt;]<br>Without a device the display presses all its keys itself and reports states, texts and
         commands. Everything is compared with FHEM, nothing is switched. This takes about a minute, meanwhile the display shows a red frame.
         With a device this light or switch is <b>really switched</b> over and back by pressing its key on the display. Guarded devices are refused.
@@ -1182,6 +1405,12 @@ define Panel WallDisplay Display_MQTT</pre>
   <b>Set</b>
   <ul>
     <li><a id="WallDisplay-set-debug"></a>debug on [Minuten] | off<br>Testzugang des Displays, ohne Angabe 15 Minuten, h&ouml;chstens 60.</li>
+    <li><a id="WallDisplay-set-ota"></a>ota [&lt;Version&gt;] [&lt;Board&gt;]<br>Spielt die neueste ver&ouml;ffentlichte Firmware oder die genannte Version &uuml;ber WLAN auf. FHEM l&auml;dt die Datei von
+        GitHub, vergleicht die Pr&uuml;fsumme und schickt sie ans Display, das selbst kein Internet braucht. Die Einstellungen bleiben erhalten. Von allein passiert das nie.
+        Braucht ein Passwort f&uuml;r Updates auf dem Display, <code>otaPassword</code>, das Reading info_ip und IO::Socket::SSL in Perl. Firmware vor 0.11.0 nennt ihr Board nicht, dann geh&ouml;rt es dazu:
+        <code>set &lt;Name&gt; ota waveshare-esp32-c6-touch-lcd-1.47</code>. Danach das Display 90 Sekunden in Ruhe lassen.
+        Ergebnis: Readings ota (running, restarting, ok, current, failed) und otaInfo.</li>
+    <li><a id="WallDisplay-set-otaPassword"></a>otaPassword &lt;Passwort&gt; | off<br>Das Passwort f&uuml;r Updates, das auf dem Display eingetragen ist. Es wird in FHEM gespeichert, aber nicht in der Konfiguration.</li>
     <li><a id="WallDisplay-set-selftest"></a>selftest [&lt;Ger&auml;t&gt;]<br>Ohne Ger&auml;t dr&uuml;ckt das Display alle seine Tasten selbst und meldet Zust&auml;nde, Texte und Befehle.
         FHEM vergleicht alles, es wird nichts geschaltet. Das dauert etwa eine Minute, dabei hat das Display einen roten Rahmen.
         Mit Ger&auml;t wird dieses Licht oder dieser Schalter &uuml;ber die Taste am Display <b>wirklich</b> einmal um- und zur&uuml;ckgeschaltet. Gesch&uuml;tzte Ger&auml;te werden abgelehnt.

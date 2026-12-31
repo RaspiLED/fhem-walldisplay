@@ -2,6 +2,7 @@
 # By JoWiemann from the FHEM forum. Not tested on a real board yet. Belongs to pico-common.yaml, not to common.yaml.
 # Red and blue swapped: add color_order: BGR or RGB to the display. Light and dark swapped: invert_colors: false.
 substitutions:
+  board: pico-restouch-lcd-3.5
   zoom: 1.5   # texts and keys, see the Waveshare board
 
 rp2:

@@ -19,6 +19,7 @@ esphome:
               R"x(${guest_ssid})x", R"x(${guest_wifi_passwords})x", "${guest_change_minutes}", R"x(${ota_password})x", R"x(${test_password})x"};
             for (int i = 0; i < settings::COUNT; i++) settings::v[i] = built_in[i];
             rooms::zoom = ${zoom};
+            rooms::board = "${board}";
             portal::apply(id(mqttc), id(updates));
 
 packages:

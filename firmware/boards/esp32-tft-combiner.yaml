@@ -1,6 +1,7 @@
 # ESP32 TFT Combiner by Dustin Watts (board of the FreeTouchDeck) with an ESP32 DevKitC: 3.5 inch ILI9488 display 320 x 480, XPT2046 touch, 4 MB flash
 # Not tested on a real board yet.
 substitutions:
+  board: esp32-tft-combiner
   zoom: 1.5   # texts and keys, see the Waveshare board
 
 packages:

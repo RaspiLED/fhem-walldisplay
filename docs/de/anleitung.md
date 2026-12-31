@@ -109,7 +109,14 @@ python3 tools/usb_setup.py --ota-password          # eigenes Passwort eintippen
 python3 tools/usb_setup.py --ota-password random   # zufälliges, steht danach in ~/.config/fhem-walldisplay/ota-<MQTT-Kennung>
 python3 tools/usb_setup.py --ota-password off      # Updates über WLAN wieder ausschalten
 ```
-Danach kommt eine neue Version mit ESPHome und der `ota`-Datei des Release ohne Kabel aufs Display. Die Adresse zeigt `--status`:
+Danach holt FHEM (Modul 1.4.0) die neueste Version von GitHub und bringt sie ohne Kabel aufs Display:
+```
+set Panel otaPassword <dasselbe Passwort>
+set Panel ota
+```
+Firmware vor 0.11.0 nennt ihr Board nicht, beim ersten Mal gehört es deshalb dazu, zum Beispiel `set Panel ota waveshare-esp32-c6-touch-lcd-1.47`. Die Readings `ota` und `otaInfo` zeigen den Fortschritt. Das passiert nur auf Befehl. Für den Pico geht es nicht, weil es für ihn keine fertige Datei gibt.
+
+Ohne FHEM geht es mit ESPHome und der `ota`-Datei aus dem Release. `--status` zeigt die Adresse:
 ```bash
 ESPHOME_OTA_PASSWORD="$(cat ~/.config/fhem-walldisplay/ota-wall_display)" \
   esphome upload --device 192.168.1.50 --file walldisplay-…-ota.bin

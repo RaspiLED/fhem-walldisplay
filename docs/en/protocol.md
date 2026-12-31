@@ -131,7 +131,7 @@ Optional and compiled in only if the configuration allows it (`remote_test`). Al
 
 `<p>/info`, sent after connecting, on every change and once a minute while debug is on
 ```json
-{"ip":"192.0.2.10","version":"0.5.0","debug":true,"minutes_left":15}
+{"ip":"192.0.2.10","version":"0.11.0","board":"waveshare-esp32-c6-touch-lcd-1.47","debug":true,"minutes_left":15}
 ```
 The test program reads the address from here and fetches the pictures itself. The display never sends anything to an address it was given from outside.
 

@@ -19,7 +19,7 @@ A small touch display for the wall that shows and controls the rooms of a [FHEM]
 |---|---|
 | `walldisplay-…-factory.bin` | **the right file to install over USB**, with the name of your board, the first time and for new versions |
 | `walldisplay-usb-setup.html` | page for Chrome or Edge to enter Wi-Fi and FHEM over USB (not needed for setup with a phone) |
-| `walldisplay-…-ota.bin` | only for updates over Wi-Fi with ESPHome |
+| `walldisplay-…-ota.bin` | only for updates over Wi-Fi, FHEM fetches it by itself |
 | `SHA256SUMS`, `licenses.zip` | checksums and licenses |
 
 Next step: [install the firmware](docs/en/guide.md#3-install-the-firmware). The source code of the firmware is in the folder [`firmware`](firmware), the module for FHEM in the folder [`FHEM`](FHEM).

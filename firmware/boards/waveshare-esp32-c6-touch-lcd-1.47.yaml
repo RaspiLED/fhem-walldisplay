@@ -3,6 +3,7 @@
 # The pages take the size of the display by themselves. zoom enlarges texts and keys: the smaller one of width / 172 and height / 320, not below 1,
 # in steps of 0.1, because there are symbols only in even sizes
 substitutions:
+  board: waveshare-esp32-c6-touch-lcd-1.47
   zoom: 1
 
 esp32:

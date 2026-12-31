@@ -26,7 +26,8 @@ namespace rooms {
 
 static const char *const LOG = "rooms";
 static const int VERSION = 3;
-static const char *const FIRMWARE = "0.10.0";
+static const char *const FIRMWARE = "0.11.0";
+static std::string board;   // name of the board file, tells FHEM which file is the right one for an update
 static const int MAX_FLOORS = 10, MAX_ROOMS = 24, MAX_PER_ROOM = 16, MAX_ELEMENTS = 128, MAX_BYTES = 2048;
 
 enum Type { LIGHT, SWITCH, GUARDED, SHUTTER, SHUTTER_EST, CLIMATE, CONTACT, MOTION, POWER };
@@ -862,7 +863,7 @@ static void tick(int64_t ts, int hour, int minute, int weekday, int day, int mon
   if (debug_left > 0 && count % 60 == 0) info_due = true;
   if (info_due && !ip.empty() && mqtt_->is_connected()) {
     info_due = false;
-    mqtt_->publish(prefix + "/info", "{\"ip\":\"" + ip + "\",\"version\":\"" + FIRMWARE + "\",\"debug\":" + (debug_left > 0 ? "true" : "false") +
+    mqtt_->publish(prefix + "/info", "{\"ip\":\"" + ip + "\",\"version\":\"" + FIRMWARE + "\",\"board\":\"" + board + "\",\"debug\":" + (debug_left > 0 ? "true" : "false") +
                    ",\"minutes_left\":" + std::to_string((debug_left + 59) / 60) + "}");
   }
   if (++count % 30 == 0) { for (auto &s : watch.slot) paint(s); paint_house(); }   // values turn grey with age

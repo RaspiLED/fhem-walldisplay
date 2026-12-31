@@ -2,6 +2,7 @@
 # By JoWiemann from the FHEM forum. Not tested on a real board yet.
 # There is no BOOT key for the setup page: GPIO0 belongs to the display. Change settings over USB, see docs/en/guide.md.
 substitutions:
+  board: wt32-sc01-plus
   zoom: 1.5   # texts and keys, see the Waveshare board
 
 esp32:

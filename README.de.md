@@ -19,7 +19,7 @@ Ein kleines Touch-Display für die Wand, das die Räume eines [FHEM](https://fhe
 |---|---|
 | `walldisplay-…-factory.bin` | **die richtige Datei zum Aufspielen per USB**, mit dem Namen des eigenen Boards, beim ersten Mal und bei neuen Versionen |
 | `walldisplay-usb-setup.html` | Seite für Chrome oder Edge, um WLAN und FHEM über USB einzutragen (nicht nötig bei Einrichtung mit dem Handy) |
-| `walldisplay-…-ota.bin` | nur für Updates über WLAN mit ESPHome |
+| `walldisplay-…-ota.bin` | nur für Updates über WLAN, FHEM lädt sie selbst |
 | `SHA256SUMS`, `licenses.zip` | Prüfsummen und Lizenzen |
 
 So geht es weiter: [Firmware aufspielen](docs/de/anleitung.md#3-firmware-aufspielen). Der Quelltext der Firmware liegt im Ordner [`firmware`](firmware), das Modul für FHEM im Ordner [`FHEM`](FHEM).
