@@ -123,19 +123,53 @@ Auch eine selbst gebaute Firmware hat die Einrichtungsseite. Was dort gespeicher
 
 ## 4. Räume und Geräte
 
-Eine Zeile je Etage und Raum. Im Eingabefeld von FHEMWEB einfach neue Zeilen verwenden:
+### Die kürzeste Konfiguration
+
+Nötig sind nur `rooms` und je Gerät ein `displayRoom`. Zum Kopieren, mit eigenen Räumen und Geräten:
 ```
-attr Panel floors ground Erdgeschoss|Ground floor\
-upper Obergeschoss|Upper floor
-attr Panel rooms kitchen ground Küche|Kitchen\
-bedroom upper Schlafzimmer|Bedroom
-attr Panel language de
+attr Panel rooms kueche Küche\
+wohnen Wohnzimmer
+attr MeineLampe displayRoom kueche
+attr MeineLampe displayName Decke
+get Panel check
 ```
-Ein Gerät aufnehmen:
+Im Eingabefeld von FHEMWEB statt `\` einfach neue Zeilen verwenden. `get Panel check` nennt alle Fehler. Räume ohne Etagen brauchen Firmware 0.10.0 und Modul 1.3.0.
+
+### Aufbau der Attribute
+
+| Attribut am Panel | Aufbau, eine Zeile je Eintrag | Beispiel |
+|---|---|---|
+| `rooms` ohne Etagen | `<id> <Name>` | `kueche Küche` |
+| `rooms` mit Etagen | `<id> <id der Etage> <Name>` | `kueche eg Küche` |
+| `floors`, freiwillig | `<id> <Name>` | `eg Erdgeschoss` |
+| `dim`, freiwillig | `<Sekunden> [<Prozent>]` | `60 10` |
+
+| Attribut am Gerät | Aufbau | Beispiel |
+|---|---|---|
+| `displayRoom` | `<id des Raums>` | `kueche` |
+| `displayName`, freiwillig | `<Name>`, sonst gilt der `alias` | `Decke` |
+| `displayOptions`, freiwillig | `<Option>=<Wert> …` | `guarded=1` |
+
+- Die **id** denkt man sich selbst aus: a-z, 0-9 und `_`, höchstens 12 Zeichen. Sie verbindet Etage, Raum und Gerät und wird nicht angezeigt.
+- Der **Name** steht am Display, höchstens 20 Zeichen, Leerzeichen sind erlaubt.
+- **Zwei Sprachen** gehen bei jedem Namen mit `|`, zuerst Deutsch: `kueche Küche|Kitchen`. `attr Panel language en` schaltet um.
+
+### Mit Etagen
+
 ```
-attr MyCoffee displayRoom kitchen
-attr MyCoffee displayName Kaffee|Coffee
+attr Panel floors eg Erdgeschoss\
+og Obergeschoss
+attr Panel rooms kueche eg Küche\
+schlafen og Schlafzimmer
 ```
+Wer `floors` später ergänzt oder löscht, muss auch die Zeilen in `rooms` anpassen.
+
+### Dimmen und Ausschalten
+
+`attr Panel dim 60` macht das Display dunkler, wenn es 60 Sekunden lang niemand berührt hat, `attr Panel dim 300 0` schaltet das Licht nach 5 Minuten ganz aus. Die erste Berührung weckt es nur und schaltet nichts. Ohne das Attribut bleibt es immer hell. Braucht Firmware 0.10.0 und Modul 1.3.0.
+
+### Geräte
+
 Die Art wird erkannt bei Hue, Zigbee2MQTT, WLED, Tasmota, TP-Link HS110, Nanoleaf, Somfy, WF-RAC und allen Geräten, deren `setList` on/off, pct oder open/close enthält. Prüfen:
 ```
 get Panel check
@@ -192,7 +226,7 @@ Geräte aus einer Datei, die mit `include` gelesen wurde, schreibt FHEM beim Spe
 
 ## Anderes Board
 
-1. Eine Datei in `firmware/boards` kopieren und Chip, Anschlüsse, Display (id `lcd`), Touch (id `touch`) und Beleuchtung anpassen. Eine Taste sollte das Skript `enter_setup` aufrufen, sonst öffnet sich die Einrichtung nur beim ersten Start.
+1. Eine Datei in `firmware/boards` kopieren und Chip, Anschlüsse, Display (id `lcd`), Touch (id `touch`) und Beleuchtung (Lampe mit der id `backlight` und `gamma_correct: 1`) anpassen. Eine Taste sollte das Skript `enter_setup` aufrufen, sonst öffnet sich die Einrichtung nur beim ersten Start.
 2. In `my-house.yaml` diese Datei bei `board:` eintragen.
 3. Die Seiten passen sich der Größe des Displays selbst an. Die Board-Datei braucht nur `zoom` für Schrift und Tasten: der kleinere Wert aus Breite / 172 und Höhe / 320, in Schritten von 0,1, zum Beispiel 1,5 für 320 x 480. Displays kleiner als 172 x 320 werden nicht unterstützt.
 

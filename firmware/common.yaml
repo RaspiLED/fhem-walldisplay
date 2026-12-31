@@ -27,6 +27,19 @@ esphome:
                                     id(logo)->get_lv_image_dsc(), settings::v[settings::SOURCE].c_str()},
                        id(mqttc), settings::v[settings::HOME],
                        []() { guest::shown = "-"; id(show_guest).execute(); });
+          // Dimming, see rooms::check_dim(). Afterwards the backlight is as bright as before
+          rooms::stay_awake = []() { return portal::active; };
+          rooms::backlight = [](int percent) {
+            static float before = 1;
+            static bool dimmed = false;
+            auto *l = id(backlight);
+            if (percent >= 0 && !dimmed) { before = l->remote_values.is_on() ? l->remote_values.get_brightness() : 0; dimmed = true; }
+            else if (percent < 0) { if (!dimmed) return; dimmed = false; }
+            float to = percent < 0 ? before : std::min(before, percent / 100.0f);
+            auto c = l->make_call();
+            c.set_state(to > 0); if (to > 0) c.set_brightness(to);
+            c.set_transition_length(percent < 0 ? 0 : 1000); c.set_save(false); c.perform();
+          };
           remote_test::setup(id(t_home));
           portal::start();
 

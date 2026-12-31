@@ -19,7 +19,7 @@ namespace rooms {
 
 static const char *const LOG = "rooms";
 static const int VERSION = 3;
-static const char *const FIRMWARE = "0.9.0";
+static const char *const FIRMWARE = "0.10.0";
 static const int MAX_FLOORS = 10, MAX_ROOMS = 24, MAX_PER_ROOM = 16, MAX_ELEMENTS = 128, MAX_BYTES = 2048;
 
 enum Type { LIGHT, SWITCH, GUARDED, SHUTTER, SHUTTER_EST, CLIMATE, CONTACT, MOTION, POWER };
@@ -49,7 +49,7 @@ struct Element { int room; Type type; Name name; std::string field, device; int 
 struct Floor { std::string id; Name name; };
 struct Room { std::string id; Name name; int floor; std::string raw; bool here; };
 struct Plan {
-  std::string rev, raw; int start = 0, monitor = -1, lang = DE;
+  std::string rev, raw; int start = 0, monitor = -1, lang = DE, dim_after = 0, dim_to = 0;   // dim: seconds without a touch (0 = never), percent
   std::vector<Floor> floors; std::vector<Room> rooms; std::vector<Element> elements;
 };
 static Plan plan, incoming;
@@ -111,6 +111,10 @@ static int debug_left = 0;
 static std::function<void(const std::string &)> on_test;   // self test, see self_test.h
 static std::string last_sent;
 static bool info_due = false;
+// Backlight in percent, -1 = as before dimming. Set in common.yaml
+static std::function<void(int)> backlight;
+static std::function<bool()> stay_awake;   // setup pages
+static lv_obj_t *curtain;   // lies over everything while dimmed, so the first touch only wakes the display
 
 static int n_elements() { return plan.elements.size(); }
 static Element &el(int e) { return plan.elements[e]; }
@@ -286,19 +290,21 @@ static void open_room(int r) { view.room = r; view.page = 0; show(view); }
 // Selection: floors first, then rooms. If not everything fits, "More" turns the page.
 static void show_list() {
   std::vector<int> l;
-  if (list_floor < 0) for (int f = 0; f < (int) plan.floors.size(); f++) l.push_back(f);
-  else for (int r = 0; r < (int) plan.rooms.size(); r++) if (plan.rooms[r].floor == list_floor) l.push_back(r);
+  bool floors = list_floor < 0 && !plan.floors.empty();   // without floors the rooms come at once
+  if (floors) for (int f = 0; f < (int) plan.floors.size(); f++) l.push_back(f);
+  else for (int r = 0; r < (int) plan.rooms.size(); r++) if (plan.rooms[r].floor == std::max(0, list_floor)) l.push_back(r);
   int room_for = n_list() - (list_floor >= 0 ? 1 : 0), n = 0;
   bool more = (int) l.size() > room_for;
   if (more) room_for--;
   if (list_page * room_for >= (int) l.size()) list_page = 0;
   for (int i = list_page * room_for; i < (int) l.size() && i < (list_page + 1) * room_for; i++) {
-    lv_label_set_text(list_t[n], list_floor < 0 ? plan.floors[l[i]].name.get() : plan.rooms[l[i]].name.get());
+    lv_label_set_text(list_t[n], floors ? plan.floors[l[i]].name.get() : plan.rooms[l[i]].name.get());
     list_target[n++] = l[i];
   }
   if (more) { lv_label_set_text(list_t[n], text(T_MORE)); list_target[n++] = MORE; }
   if (list_floor >= 0) { lv_label_set_text(list_t[n], text(T_BACK)); list_target[n++] = BACK; }
-  lv_label_set_text(list_title, list_floor < 0 ? text(T_ROOMS) : plan.floors[list_floor].name.get());
+  int rooms = plan.rooms.size() - (plan.monitor >= 0 ? 1 : 0);   // one room on every floor: the list is a list of rooms
+  lv_label_set_text(list_title, list_floor >= 0 ? plan.floors[list_floor].name.get() : text(rooms > (int) plan.floors.size() && floors ? T_FLOORS : T_ROOMS));
   for (int i = 0; i < n_list(); i++) visible(list_b[i], i < n);
 }
 static void choose_floor(int f) { list_floor = f; list_page = 0; show_list(); }
@@ -307,7 +313,7 @@ static void list_click(lv_event_t *ev) {
   int target = list_target[(int) (intptr_t) lv_event_get_user_data(ev)], hit = -1, count = 0;
   if (target == BACK) { choose_floor(-1); return; }
   if (target == MORE) { list_page++; show_list(); return; }
-  if (list_floor < 0) {
+  if (list_floor < 0 && !plan.floors.empty()) {
     for (int r = 0; r < (int) plan.rooms.size(); r++) if (plan.rooms[r].floor == target) { hit = r; count++; }
     if (count != 1) { choose_floor(target); return; }
   } else {
@@ -541,10 +547,17 @@ static std::string read_overview(const std::string &t, Plan &p) {
     if (!good_id(f.id, 12) || !read_name(o["name"], f.name) || (int) p.floors.size() >= MAX_FLOORS) return "floor";
     p.floors.push_back(f);
   }
+  JsonObject d = x["dim"].as<JsonObject>();
+  if (!d.isNull()) {
+    p.dim_after = d["after"] | 0; p.dim_to = d["to"] | 0;
+    if (p.dim_after < 0 || p.dim_after > 86400 || p.dim_to < 0 || p.dim_to > 100) return "dim";
+    if (p.dim_after) p.dim_after = std::max(p.dim_after, 5);
+  }
   std::string start = x["start"] | "";
   for (JsonObject o : x["rooms"].as<JsonArray>()) {
     Room r{o["id"] | "", Name(), -1, "", false};
     std::string f = o["floor"] | "";
+    if (p.floors.empty() && f.empty()) r.floor = 0;   // a house without floors
     for (int i = 0; i < (int) p.floors.size(); i++) if (p.floors[i].id == f) r.floor = i;
     for (auto &a : p.rooms) if (a.id == r.id) return "room twice";
     if (!good_id(r.id, 12) || r.id == "monitor" || r.id == "weather" || !read_name(o["name"], r.name) || r.floor < 0 ||
@@ -789,9 +802,32 @@ static void end_test() {
   request("state");
 }
 
+// ---------- Dimming ----------
+static void wake() {
+  lv_display_trigger_activity(lv_display_get_default());
+  if (!curtain) return;
+  lv_obj_delete_async(curtain); curtain = nullptr;
+  if (backlight) backlight(-1);
+}
+static void curtain_touched(lv_event_t *ev) {
+  if (lv_event_get_code(ev) == LV_EVENT_PRESSED) { if (backlight) backlight(-1); }
+  else wake();   // released: only the next touch reaches the keys
+}
+static lv_obj_t *box(lv_obj_t *parent, int x, int y, int w, int h);
+static void check_dim() {
+  bool awake = !plan.dim_after || test_mode || (stay_awake && stay_awake());
+  if (awake) { if (curtain) wake(); return; }
+  if (curtain || !backlight || lv_display_get_inactive_time(lv_display_get_default()) < (uint32_t) plan.dim_after * 1000) return;
+  curtain = box(lv_layer_sys(), 0, 0, width(), height());
+  lv_obj_add_flag(curtain, LV_OBJ_FLAG_CLICKABLE);
+  for (auto e : {LV_EVENT_PRESSED, LV_EVENT_RELEASED, LV_EVENT_PRESS_LOST}) lv_obj_add_event_cb(curtain, curtain_touched, e, nullptr);
+  backlight(plan.dim_to);
+}
+
 // Once per second. weekday 0 = Sunday, ts = 0 while the clock is not set.
 static void tick(int64_t ts, int hour, int minute, int weekday, int day, int month, bool wifi, const std::string &ip, int rssi) {
   now_ts = ts;
+  check_dim();
   char b[8] = "--:--";
   if (ts > 0) snprintf(b, sizeof(b), "%02d:%02d", hour, minute);
   lv_label_set_text(status.clock, b);
@@ -826,6 +862,8 @@ static void tile_changed(int k) {
   if (k != LIST && k != ROOM && list_floor >= 0) choose_floor(-1);
 }
 static void turn(int by) {
+  if (curtain) { wake(); return; }   // the key of the board, too, only wakes the display
+  lv_display_trigger_activity(lv_display_get_default());
   ESP_LOGI(LOG, "Turn by %d", by);
   int k = tile;
   if (tile == ROOM && by < 0) k = LIST;   // back to where the room was chosen

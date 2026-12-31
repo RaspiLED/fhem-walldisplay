@@ -28,9 +28,10 @@ So geht es weiter: [Firmware aufspielen](docs/de/anleitung.md#3-firmware-aufspie
 
 - Startseite mit Uhr, Datum, Wetter, Außentemperatur und QR-Code für das Gäste-WLAN
 - Ohne Gäste-WLAN zeigt die Startseite das Haus auf einen Blick: Lichter an, Rollläden offen, Garagentor zu
-- Etagen und Räume mit Licht (dimmbar), Schaltern, Rollläden und Klimaanlagen
+- Räume, mit oder ohne Etagen, mit Licht (dimmbar), Schaltern, Rollläden und Klimaanlagen
 - Schalter, die nicht aus Versehen ausgehen dürfen, zum Beispiel ein 3D-Drucker: aus nur mit langem Druck
 - Eine reine Anzeigeseite für Türen, Tore, Bewegung und Leistung
+- Dunkelt auf Wunsch nach einiger Zeit ab oder schaltet das Licht aus, die erste Berührung weckt es nur
 - Einrichtung mit dem Handy oder über USB, ohne die Firmware selbst zu bauen
 - Allein FHEM entscheidet, was geschaltet wird. Erlaubt sind nur Geräte mit `displayRoom`, und `neverControl` sperrt zum Beispiel Tore dauerhaft
 - Ein Selbsttest: Das Display drückt alle Tasten selbst, und FHEM prüft jeden Befehl, ohne etwas zu schalten

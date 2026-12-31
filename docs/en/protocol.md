@@ -46,7 +46,9 @@ Nothing has to be retained. Order after `hello` = `all`: overview, all rooms of 
 | `monitor` | `true`: there is also `<p>/plan/monitor` and `<p>/state/monitor`, a read-only page. Optional |
 | `id` | `a-z`, `0-9`, `_`, at most 12 characters. Not allowed for rooms: `monitor`, `weather` |
 | `name` | label, at most 20 characters per language. Either text or `{"de":"..","en":".."}`. If one language is missing, the other one is shown |
+| `floors` | may be empty or missing since firmware 0.10.0, then the rooms are shown in one list and need no `floor` |
 | `floor` | floor of the room. A floor with only one room opens it directly |
+| `dim` | optional, `{"after":60,"to":10}`: seconds without a touch, then percent of the backlight, 0 = off. `after` 0 or missing: always bright. Since firmware 0.10.0, older ones ignore it |
 | `type` | see below |
 | `field` | field name in the state, characters like `id`, at most 16 |
 | `device` | name in the command, `A-Z a-z 0-9 _ . -`, at most 40 characters. Not needed for read-only types |

@@ -60,6 +60,7 @@ static void drop_finger() { tap_until = 0; if (finger) { lv_indev_delete(finger)
 static void start() {
   ends = (esphome::millis() + DURATION_MS) | 1;
   if (rooms::test_mode) return;
+  rooms::wake();
   rooms::test_log.clear(); rooms::test_mode = true;
   need_finger();
   // Visible mark: red frame and "TEST", lets touches through

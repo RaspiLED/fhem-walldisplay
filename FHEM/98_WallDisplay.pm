@@ -23,7 +23,7 @@ use Encode ();
 
 our (%defs, %attr, %modules, $init_done, $unicodeEncoding, $readingFnAttributes);
 
-my $WallDisplay_Version  = "1.2.0";
+my $WallDisplay_Version  = "1.3.0";
 my $WallDisplay_Protocol = 3;
 my $WallDisplay_MaxBytes = 2048;
 my @WallDisplay_DevAttr  = ("displayRoom", "displayName", "displayOptions:textField-long", "displayMonitor:textField-long");
@@ -51,7 +51,7 @@ sub WallDisplay_Initialize {
   $hash->{GetFn}    = "WallDisplay_Get";
   $hash->{AttrFn}   = "WallDisplay_Attr";
   $hash->{NotifyFn} = "WallDisplay_Notify";
-  $hash->{AttrList} = "disable:0,1 floors:textField-long rooms:textField-long language:de,en weatherDevice outdoorTemp neverControl "
+  $hash->{AttrList} = "disable:0,1 floors:textField-long rooms:textField-long language:de,en dim weatherDevice outdoorTemp neverControl "
                     . $readingFnAttributes;
   return;
 }
@@ -83,12 +83,16 @@ sub WallDisplay_Attr {
   if ($cmd eq "set") {
     if ($a eq "floors" || $a eq "rooms") {
       my (undef, $err) = WallDisplay_Lines($a, $v);
+      # rooms may come before floors, get check tells whether both fit
+      (undef, $err) = WallDisplay_Lines($a, $v, 1) if $err && $a eq "rooms";
       return $err if $err;
+    } elsif ($a eq "dim") {
+      return "dim: <seconds 5-86400, 0 = never> [<percent 0-100>]" if !WallDisplay_Dim($v);
     } elsif ($a eq "neverControl") {
       return "neverControl: invalid regular expression" if !defined(eval { qr/^(?:$v)$/ });
     }
   }
-  WallDisplay_Later($hash) if $init_done && $a =~ /^(?:disable|floors|rooms|language|weatherDevice|outdoorTemp|neverControl)$/;
+  WallDisplay_Later($hash) if $init_done && $a =~ /^(?:disable|floors|rooms|language|dim|weatherDevice|outdoorTemp|neverControl)$/;
   return;
 }
 
@@ -102,15 +106,16 @@ sub WallDisplay_Later {
 
 # ---------------------------------------------------------------- Configuration
 
-# "id name" for floors, "id floor name" for rooms, one per line. Name: text or german|english
+# "id name" for floors, "id floor name" for rooms, one per line. $flat: a house without floors, rooms are "id name", too.
+# Name: text or german|english
 sub WallDisplay_Lines {
-  my ($what, $text) = @_;
+  my ($what, $text, $flat) = @_;
   my (@l, %seen);
   foreach my $line (split(/\n/, $text // "")) {
     $line =~ s/^\s+|[\s\\]+$//g;
     next if $line eq "" || $line =~ /^#/;
     my ($id, $floor, $label);
-    if ($what eq "floors") { ($id, $label) = split(/\s+/, $line, 2); }
+    if ($what eq "floors" || $flat) { ($id, $label) = split(/\s+/, $line, 2); }
     else                   { ($id, $floor, $label) = split(/\s+/, $line, 3); }
     return (undef, "$what: line \"$line\" is incomplete") if !defined($label);
     return (undef, "$what: \"$id\" is not a valid id (a-z, 0-9, _, at most 12 characters)") if $id !~ /^[a-z0-9_]{1,12}$/;
@@ -122,6 +127,15 @@ sub WallDisplay_Lines {
   }
   return (undef, "$what: too many lines") if @l > ($what eq "floors" ? 10 : 24);
   return (\@l, undef);
+}
+
+# "seconds [percent]" => (seconds, percent) or nothing if it is wrong
+sub WallDisplay_Dim {
+  my ($v) = @_;
+  return if $v !~ /^\s*(\d{1,5})(?:\s+(\d{1,3}))?\s*$/;
+  my ($s, $p) = ($1, $2 // 10);
+  return if $s > 86400 || ($s > 0 && $s < 5) || $p > 100;
+  return ($s + 0, $p + 0);
 }
 
 # Text as characters, independent of the encoding FHEM uses internally
@@ -260,12 +274,14 @@ sub WallDisplay_Build {
   my $name = $hash->{NAME};
   my (%c, @p);
   my ($floors, $e1) = WallDisplay_Lines("floors", AttrVal($name, "floors", ""));
-  my ($rooms,  $e2) = WallDisplay_Lines("rooms",  AttrVal($name, "rooms", ""));
+  my $flat = AttrVal($name, "floors", "") !~ /^\s*[^#\s\\]/m;       # no floors: the display shows the rooms at once
+  my ($rooms,  $e2) = WallDisplay_Lines("rooms",  AttrVal($name, "rooms", ""), $flat);
   push @p, grep { $_ } ($e1, $e2);
   $floors //= []; $rooms //= [];
   my %floor = map { $_->{id} => 1 } @$floors;
-  push @p, map { "rooms: floor $_->{floor} of $_->{id} is missing in floors" } grep { !$floor{$_->{floor}} } @$rooms;
-  $c{rooms} = [grep { $floor{$_->{floor}} } @$rooms];
+  push @p, map { "rooms: floor $_->{floor} of $_->{id} is missing in floors" } grep { !$flat && !$floor{$_->{floor}} } @$rooms;
+  push @p, "rooms without floors need firmware 0.10.0 on the display" if $flat && @$rooms && WallDisplay_Older(ReadingsVal($hash->{TRANSPORT}, "info_version", ""), 0, 10);
+  $c{rooms} = [grep { $flat || $floor{$_->{floor}} } @$rooms];
   my %room  = map { $_->{id} => [] } @{$c{rooms}};
   my $never = AttrVal($name, "neverControl", "");
   my (%id, @monitor);
@@ -325,9 +341,10 @@ sub WallDisplay_Build {
   }
   $el{monitor} = join(",", map { sprintf('{"type":"%s","name":%s,"field":"%s","max_age":%d}', $_->{type}, $_->{name}, $_->{field}, $_->{maxAge}) } @monitor)
     if @monitor;
-  my $head = sprintf('"lang":"%s",%s"floors":[%s],"rooms":[%s]', $lang, @monitor ? '"monitor":true,' : "",
+  my ($after, $to) = WallDisplay_Dim(AttrVal($name, "dim", "0"));
+  my $head = sprintf('"lang":"%s",%s%s"floors":[%s],"rooms":[%s]', $lang, @monitor ? '"monitor":true,' : "", $after ? qq("dim":{"after":$after,"to":$to},) : "",
     join(",", map { sprintf('{"id":"%s","name":%s}', $_->{id}, $_->{name}) } @$floors),
-    join(",", map { sprintf('{"id":"%s","name":%s,"floor":"%s"}', $_->{id}, $_->{name}, $_->{floor}) } @{$c{rooms}}));
+    join(",", map { sprintf('{"id":"%s","name":%s%s}', $_->{id}, $_->{name}, $flat ? "" : qq(,"floor":"$_->{floor}")) } @{$c{rooms}}));
   $c{rev}  = substr(md5_hex(WallDisplay_Bytes(join("|", $WallDisplay_Protocol, $head, map { "$_=$el{$_}" } sort keys %el))), 0, 8);
   $c{plan} = [["plan", qq({"v":$WallDisplay_Protocol,"rev":"$c{rev}",$head})],
               map { ["plan/$_", qq({"v":$WallDisplay_Protocol,"rev":"$c{rev}","elements":[$el{$_}]})] }
@@ -340,6 +357,12 @@ sub WallDisplay_Build {
   $c{unusable} = !@{$c{rooms}} || grep { /too long|more than/ } @p;
   $c{problems} = \@p;
   return \%c;
+}
+
+# Is version "a.b.c" older than $major.$minor? Unknown versions are not
+sub WallDisplay_Older {
+  my ($v, $major, $minor) = @_;
+  return $v =~ /^(\d+)\.(\d+)/ && ($1 < $major || ($1 == $major && $2 < $minor)) ? 1 : 0;
 }
 
 sub WallDisplay_Bytes { my ($s) = @_; return $unicodeEncoding ? Encode::encode("UTF-8", $s) : $s; }
@@ -608,6 +631,7 @@ sub WallDisplay_State {
   my $debug = ReadingsVal($io, "info_debug", "") =~ /^(?:true|1)$/ ? "on" : "off";
   my $s = IsDisabled($name) ? "disabled" : ReadingsVal($io, "status", "unknown");
   $s .= ", configuration error" if $hash->{helper}{c} && $hash->{helper}{c}{unusable};
+  WallDisplay_Later($hash) if $init_done && ReadingsVal($name, "firmware", "?") ne ReadingsVal($io, "info_version", "?");   # get check looks at it
   readingsBeginUpdate($hash);
   readingsBulkUpdateIfChanged($hash, "ip", ReadingsVal($io, "info_ip", "?"));
   readingsBulkUpdateIfChanged($hash, "firmware", ReadingsVal($io, "info_version", "?"));
@@ -1063,12 +1087,29 @@ define Panel WallDisplay Display_MQTT</pre>
     <li><a id="WallDisplay-get-selftest"></a>selftest<br>Result of the last self test with all errors.</li>
     <li><a id="WallDisplay-get-test"></a>test &lt;command as JSON&gt;<br>Shows what a command from the display would do. Nothing is switched.</li>
   </ul><br>
+  <a id="WallDisplay-example"></a>
+  <b>The shortest configuration</b>
+  <ul>Only <code>rooms</code> and one <code>displayRoom</code> per device are necessary, everything else is optional:
+  <pre>
+attr Panel rooms kitchen Kitchen\
+living Living room
+attr MyLamp displayRoom kitchen
+attr MyLamp displayName Ceiling</pre>
+  <code>kitchen</code> is an id you choose yourself: a-z, 0-9 and _, at most 12 characters. It links the devices with the room and is not shown. Everything behind it is the name on the display.
+  Afterwards <code>get &lt;name&gt; check</code> lists all problems.</ul><br>
   <a id="WallDisplay-attr"></a>
   <b>Attributes</b>
   <ul>
-    <li><a id="WallDisplay-attr-floors"></a>floors<br>One line per floor: <code>id name</code>, e.g. <code>ground Erdgeschoss|Ground floor</code></li>
-    <li><a id="WallDisplay-attr-rooms"></a>rooms<br>One line per room: <code>id floor name</code>, e.g. <code>kitchen ground K&uuml;che|Kitchen</code>. The order is the order on the display.</li>
+    <li><a id="WallDisplay-attr-floors"></a>floors<br>Optional. One line per floor: <code>&lt;id&gt; &lt;name&gt;</code>, e.g. <code>ground Ground floor</code>. Here <code>ground</code> is the id and
+        "Ground floor" the name. Without this attribute the display shows all rooms in one list.</li>
+    <li><a id="WallDisplay-attr-rooms"></a>rooms<br>One line per room. The order is the order on the display.<br>
+        Without floors: <code>&lt;id&gt; &lt;name&gt;</code>, e.g. <code>kitchen Kitchen</code><br>
+        With floors: <code>&lt;id&gt; &lt;id of the floor&gt; &lt;name&gt;</code>, e.g. <code>kitchen ground Kitchen</code><br>
+        Names in both attributes can have two languages, German first: <code>kitchen K&uuml;che|Kitchen</code>. The attribute language chooses one.<br>
+        Rooms without floors need firmware 0.10.0.</li>
     <li><a id="WallDisplay-attr-language"></a>language de|en<br>Language of the display.</li>
+    <li><a id="WallDisplay-attr-dim"></a>dim &lt;seconds&gt; [&lt;percent&gt;]<br>Darkens the display when nobody has touched it for this time, to 10 percent if nothing else is given. <code>dim 60</code> dims after a minute,
+        <code>dim 300 0</code> switches the light off after 5 minutes. The first touch only wakes the display and switches nothing. Default: always bright. Needs firmware 0.10.0.</li>
     <li><a id="WallDisplay-attr-weatherDevice"></a>weatherDevice<br>A DWD_OpenData device with hourly forecast (ww, Neff, SunUp, TTT).</li>
     <li><a id="WallDisplay-attr-outdoorTemp"></a>outdoorTemp<br>List of <code>device:reading</code>, only values of the last 30 minutes count. If a device has the reading power with the value off, it is preferred.</li>
     <li><a id="WallDisplay-attr-neverControl"></a>neverControl<br>Regular expression with devices that must never be controlled, e.g. gates. Such a device is refused even with displayRoom.</li>
@@ -1140,12 +1181,29 @@ define Panel WallDisplay Display_MQTT</pre>
     <li><a id="WallDisplay-get-selftest"></a>selftest<br>Ergebnis des letzten Selbsttests mit allen Fehlern.</li>
     <li><a id="WallDisplay-get-test"></a>test &lt;Befehl als JSON&gt;<br>Zeigt, was ein Befehl vom Display ausl&ouml;sen w&uuml;rde. Es wird nichts geschaltet.</li>
   </ul><br>
+  <a id="WallDisplay-example"></a>
+  <b>Die k&uuml;rzeste Konfiguration</b>
+  <ul>N&ouml;tig sind nur <code>rooms</code> und je Ger&auml;t ein <code>displayRoom</code>, alles andere ist freiwillig:
+  <pre>
+attr Panel rooms kitchen K&uuml;che\
+living Wohnzimmer
+attr MyLamp displayRoom kitchen
+attr MyLamp displayName Decke</pre>
+  <code>kitchen</code> ist eine selbst gew&auml;hlte id aus a-z, 0-9 und _, h&ouml;chstens 12 Zeichen. Sie verbindet die Ger&auml;te mit dem Raum und wird nicht angezeigt. Alles dahinter ist der Name am Display.
+  Danach nennt <code>get &lt;Name&gt; check</code> alle Fehler.</ul><br>
   <a id="WallDisplay-attr"></a>
   <b>Attribute</b>
   <ul>
-    <li><a id="WallDisplay-attr-floors"></a>floors<br>Eine Zeile je Etage: <code>id Name</code>, z.B. <code>ground Erdgeschoss|Ground floor</code></li>
-    <li><a id="WallDisplay-attr-rooms"></a>rooms<br>Eine Zeile je Raum: <code>id Etage Name</code>, z.B. <code>kitchen ground K&uuml;che|Kitchen</code>. Die Reihenfolge gilt auch am Display.</li>
+    <li><a id="WallDisplay-attr-floors"></a>floors<br>Freiwillig. Eine Zeile je Etage: <code>&lt;id&gt; &lt;Name&gt;</code>, z.B. <code>ground Erdgeschoss</code>. Dabei ist <code>ground</code> die id und
+        "Erdgeschoss" der Name. Ohne dieses Attribut zeigt das Display alle R&auml;ume in einer Liste.</li>
+    <li><a id="WallDisplay-attr-rooms"></a>rooms<br>Eine Zeile je Raum. Die Reihenfolge gilt auch am Display.<br>
+        Ohne Etagen: <code>&lt;id&gt; &lt;Name&gt;</code>, z.B. <code>kitchen K&uuml;che</code><br>
+        Mit Etagen: <code>&lt;id&gt; &lt;id der Etage&gt; &lt;Name&gt;</code>, z.B. <code>kitchen ground K&uuml;che</code><br>
+        Namen in beiden Attributen k&ouml;nnen zweisprachig sein, zuerst Deutsch: <code>kitchen K&uuml;che|Kitchen</code>. Welche Sprache gilt, sagt das Attribut language.<br>
+        R&auml;ume ohne Etagen brauchen Firmware 0.10.0.</li>
     <li><a id="WallDisplay-attr-language"></a>language de|en<br>Sprache des Displays.</li>
+    <li><a id="WallDisplay-attr-dim"></a>dim &lt;Sekunden&gt; [&lt;Prozent&gt;]<br>Macht das Display dunkler, wenn es so lange niemand ber&uuml;hrt hat, ohne weitere Angabe auf 10 Prozent. <code>dim 60</code> dimmt nach einer Minute,
+        <code>dim 300 0</code> schaltet das Licht nach 5 Minuten aus. Die erste Ber&uuml;hrung weckt das Display nur und schaltet nichts. Vorgabe: immer hell. Braucht Firmware 0.10.0.</li>
     <li><a id="WallDisplay-attr-weatherDevice"></a>weatherDevice<br>Ein DWD_OpenData-Ger&auml;t mit st&uuml;ndlicher Vorhersage (ww, Neff, SunUp, TTT).</li>
     <li><a id="WallDisplay-attr-outdoorTemp"></a>outdoorTemp<br>Liste aus <code>Ger&auml;t:Reading</code>, nur Werte der letzten 30 Minuten z&auml;hlen. Hat ein Ger&auml;t das Reading power mit dem Wert off, wird es bevorzugt.</li>
     <li><a id="WallDisplay-attr-neverControl"></a>neverControl<br>Regul&auml;rer Ausdruck mit Ger&auml;ten, die nie geschaltet werden d&uuml;rfen, z.B. Tore. Sie werden auch mit displayRoom abgelehnt.</li>

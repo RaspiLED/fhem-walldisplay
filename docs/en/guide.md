@@ -123,19 +123,54 @@ A firmware you built yourself has the setup page too. What is saved there counts
 
 ## 4. Rooms and devices
 
-One line per floor and room. In the input field of FHEMWEB simply use new lines:
+### The shortest configuration
+
+Only `rooms` and one `displayRoom` per device are necessary. To copy, with your own rooms and devices:
 ```
-attr Panel floors ground Erdgeschoss|Ground floor\
-upper Obergeschoss|Upper floor
-attr Panel rooms kitchen ground Küche|Kitchen\
-bedroom upper Schlafzimmer|Bedroom
+attr Panel rooms kitchen Kitchen\
+living Living room
+attr MyLamp displayRoom kitchen
+attr MyLamp displayName Ceiling
 attr Panel language en
+get Panel check
 ```
-Add a device:
+In the input field of FHEMWEB simply use new lines instead of `\`. `get Panel check` lists all problems. Rooms without floors need firmware 0.10.0 and module 1.3.0.
+
+### Syntax of the attributes
+
+| Attribute of the panel | Syntax, one line per entry | Example |
+|---|---|---|
+| `rooms` without floors | `<id> <name>` | `kitchen Kitchen` |
+| `rooms` with floors | `<id> <id of the floor> <name>` | `kitchen ground Kitchen` |
+| `floors`, optional | `<id> <name>` | `ground Ground floor` |
+| `dim`, optional | `<seconds> [<percent>]` | `60 10` |
+
+| Attribute of the device | Syntax | Example |
+|---|---|---|
+| `displayRoom` | `<id of the room>` | `kitchen` |
+| `displayName`, optional | `<name>`, otherwise the `alias` counts | `Ceiling` |
+| `displayOptions`, optional | `<option>=<value> …` | `guarded=1` |
+
+- You choose the **id** yourself: a-z, 0-9 and `_`, at most 12 characters. It links floor, room and device and is not shown.
+- The **name** is shown on the display, at most 20 characters, spaces are allowed.
+- **Two languages** work for every name with `|`, German first: `kitchen Küche|Kitchen`. `attr Panel language` chooses one.
+
+### With floors
+
 ```
-attr MyCoffee displayRoom kitchen
-attr MyCoffee displayName Kaffee|Coffee
+attr Panel floors ground Ground floor\
+upper Upper floor
+attr Panel rooms kitchen ground Kitchen\
+bedroom upper Bedroom
 ```
+If you add or delete `floors` later, the lines in `rooms` must be changed as well.
+
+### Dimming and switching off
+
+`attr Panel dim 60` darkens the display when nobody has touched it for 60 seconds, `attr Panel dim 300 0` switches the light off completely after 5 minutes. The first touch only wakes it and switches nothing. Without the attribute it is always bright. Needs firmware 0.10.0 and module 1.3.0.
+
+### Devices
+
 The type is recognised for Hue, Zigbee2MQTT, WLED, Tasmota, TP-Link HS110, Nanoleaf, Somfy, WF-RAC and all devices whose `setList` contains on/off, pct or open/close. Check it:
 ```
 get Panel check
@@ -192,7 +227,7 @@ FHEM does not save devices from a file read with `include` to `fhem.cfg`. The ex
 
 ## Another board
 
-1. Copy a file in `firmware/boards` and change chip, pins, display (id `lcd`), touch (id `touch`) and backlight. A key should call the script `enter_setup`, otherwise the setup only opens on the first start.
+1. Copy a file in `firmware/boards` and change chip, pins, display (id `lcd`), touch (id `touch`) and backlight (light with the id `backlight` and `gamma_correct: 1`). A key should call the script `enter_setup`, otherwise the setup only opens on the first start.
 2. Enter this file at `board:` in `my-house.yaml`.
 3. The pages take the size of the display by themselves. The board file only needs `zoom` for texts and keys: the smaller one of width / 172 and height / 320, in steps of 0.1, for example 1.5 for 320 x 480. Displays smaller than 172 x 320 are not supported.
 

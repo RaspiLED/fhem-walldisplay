@@ -99,6 +99,7 @@ static void on_test(const std::string &t) {
   only = x["press"] | ""; only_key = x["key"] | ""; real = !only.empty();
   e_ = 0; phase = 0; tries = turns = 0;
   if (test_mode) { finish("test mode is already on"); return; }
+  wake();
   busy = true;
   if (real) {
     while (e_ < n_elements() && (is_readonly(el(e_).type) || el(e_).device != only)) e_++;

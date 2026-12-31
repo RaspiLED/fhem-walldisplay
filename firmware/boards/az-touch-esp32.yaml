@@ -64,6 +64,7 @@ light:
     name: Backlight
     id: backlight
     restore_mode: ALWAYS_ON
+    gamma_correct: 1   # 10 % for dimming stays visible
 
 display:
   - platform: mipi_spi
