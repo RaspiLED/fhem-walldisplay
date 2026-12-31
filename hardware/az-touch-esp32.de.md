@@ -4,7 +4,7 @@
 
 [English](az-touch-esp32.md) · [Seite des Herstellers](https://www.hwhardsoft.de/deutsch/projekte/arduitouch-esp/)
 
-**Noch nicht auf einem echten Gerät getestet.** Die Firmware startet in einem Emulator, der weder Display noch Touch noch WLAN kennt. Rückmeldungen sind willkommen.
+**Läuft bei einem Tester.** Mit der Testversion 0.9.0 stimmen Bild und Farben auf einem „AZ-Touch MOD Version 01-03“. Andere Platinen sind noch nicht getestet, Rückmeldungen sind willkommen.
 
 Wandgehäuse von AZ-Delivery, früher ArduiTouch, mit eingestecktem ESP32 DevKitC. Dasselbe Gehäuse mit ESP8266 (D1 mini) geht nicht.
 

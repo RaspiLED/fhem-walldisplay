@@ -41,7 +41,7 @@ Next step: [install the firmware](docs/en/guide.md#3-install-the-firmware). The 
 | Board | Display | State |
 |---|---|---|
 | [Waveshare ESP32-C6-Touch-LCD-1.47](hardware/waveshare-esp32-c6-touch-lcd-1.47.md) | 172 x 320, touch | in daily use |
-| [AZ-Touch with ESP32](hardware/az-touch-esp32.md) | 240 x 320, touch | not tested on a real board yet, testers welcome |
+| [AZ-Touch with ESP32](hardware/az-touch-esp32.md) | 240 x 320, touch | runs for one tester, reports welcome |
 | [ESP32 TFT Combiner](hardware/esp32-tft-combiner.md) | 320 x 480, touch | not tested on a real board yet, testers welcome |
 
 Another board needs one more file in [`firmware/boards`](firmware/boards), see the [guide](docs/en/guide.md#another-board).
@@ -53,7 +53,7 @@ Another board needs one more file in [`firmware/boards`](firmware/boards), see t
    update all https://raw.githubusercontent.com/RaspiLED/fhem-walldisplay/main/controls_fhem-walldisplay.txt
    ```
 2. Install the [ready-made firmware](https://github.com/RaspiLED/fhem-walldisplay/releases/latest) over USB and enter Wi-Fi and FHEM: [with a phone](docs/en/guide.md#way-a-with-a-phone) (scan the QR code on the display) or [over USB](docs/en/guide.md#way-b-over-usb) (in the browser or a terminal).
-3. Give your devices the attribute `displayRoom`.
+3. Create the rooms with `rooms` on the panel and give your devices the attribute `displayRoom`, see [the shortest configuration](docs/en/guide.md#the-shortest-configuration).
 
 Every step is explained in the [guide](docs/en/guide.md). To try it without real devices, use the [example house](examples/fhem-example.cfg).
 

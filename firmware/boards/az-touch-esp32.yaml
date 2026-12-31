@@ -1,5 +1,5 @@
 # AZ-Touch / ArduiTouch wall housing (AZ-Delivery, 2.4 or 2.8 inch) with an ESP32 DevKitC: ILI9341 display 240 x 320, XPT2046 touch, 4 MB flash
-# Not tested on a real board yet.
+# Runs for one tester on an AZ-Touch MOD 01-03, picture and colours are right. Other boards not tested yet.
 substitutions:
   zoom: 1   # texts and keys, see the Waveshare board
 

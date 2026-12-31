@@ -25,6 +25,8 @@ define MQTT2_FHEM_Server MQTT2_SERVER 1883 global
 define allowed_MQTT allowed MQTT2_FHEM_Server
 set allowed_MQTT basicAuth wall_display <Passwort>
 ```
+Wer MQTT ohne Passwort nutzt, lässt die beiden Zeilen mit `allowed_MQTT` weg und am Display Benutzer und Passwort leer. Dann kann aber jeder im Netz mitlesen und schalten.
+
 Das Gerät für die Verbindung und das Display anlegen. Der Name nach `MQTT2_DEVICE` ist die `mqtt_client_id` der Firmware:
 ```
 define Display_MQTT MQTT2_DEVICE wall_display
@@ -41,11 +43,12 @@ Hat autocreate schon ein Gerät mit dieser Kennung angelegt, kann man es behalte
 
 ### Fertige Firmware (empfohlen)
 
-1. Bei den [Releases](https://github.com/RaspiLED/fhem-walldisplay/releases/latest) die Datei `walldisplay-…-factory.bin` für das eigene Board laden.
+1. Bei den [Releases](https://github.com/RaspiLED/fhem-walldisplay/releases/latest) die Datei `walldisplay-…-factory.bin` für das eigene Board laden. Für AZ-Touch und ESP32 TFT Combiner gibt es bisher nur eine [Testversion](https://github.com/RaspiLED/fhem-walldisplay/releases/tag/test-1).
 2. Das Board per USB anschließen und in Chrome oder Edge [web.esphome.io](https://web.esphome.io) öffnen: **Connect**, den Anschluss wählen, **Install** und die Datei auswählen. Oder mit [esptool](https://docs.espressif.com/projects/esptool/) aufspielen:
    ```bash
-   esptool --chip esp32c6 write-flash 0x0 walldisplay-0.8.0-waveshare-esp32-c6-touch-lcd-1.47-factory.bin
+   esptool --chip esp32c6 write-flash 0x0 walldisplay-…-factory.bin
    ```
+   Bei AZ-Touch und TFT Combiner heißt es `--chip esp32`.
 3. Das Display zeigt jetzt die Einrichtung. WLAN und FHEM lassen sich auf zwei Wegen eintragen, beide speichern dasselbe:
 
 | Weg | Gut für | Man braucht |
@@ -109,7 +112,7 @@ python3 tools/usb_setup.py --ota-password off      # Updates über WLAN wieder a
 Danach kommt eine neue Version mit ESPHome und der `ota`-Datei des Release ohne Kabel aufs Display. Die Adresse zeigt `--status`:
 ```bash
 ESPHOME_OTA_PASSWORD="$(cat ~/.config/fhem-walldisplay/ota-wall_display)" \
-  esphome upload --device 192.168.1.50 --file walldisplay-0.10.0-waveshare-esp32-c6-touch-lcd-1.47-ota.bin
+  esphome upload --device 192.168.1.50 --file walldisplay-…-ota.bin
 ```
 Der Name der Datei endet mit der MQTT-Kennung des Displays, hier `wall_display`. Das Werkzeug nennt ihn beim Speichern.
 
@@ -206,7 +209,9 @@ Beispiele für Besonderheiten:
 ```
 attr Panel neverControl MyGate|MyDoorOpener
 ```
-Wetter und Außentemperatur sind freiwillig: `weatherDevice` (DWD_OpenData) und `outdoorTemp`. Alle Attribute erklärt `help WallDisplay de`.
+Wetter und Außentemperatur sind freiwillig: `weatherDevice` (DWD_OpenData) und `outdoorTemp`. Alle Attribute und Readings erklärt `help WallDisplay de`.
+
+Grenzen: 10 Etagen, 24 Räume, 16 Elemente je Raum, 128 insgesamt.
 
 ### Haus auf einen Blick
 
@@ -234,6 +239,8 @@ Mit `remote_test: "false"` in `my-house.yaml` fehlt der Testzugang ganz. Dann ge
 |---|---|
 | „Warte auf FHEM“ | FHEM hat nichts gesendet: `get Panel check` ansehen, dann `set Panel update` |
 | Zustände bleiben „?“ | keine Verbindung zu FHEM, die letzte Seite zeigt WLAN und MQTT |
+| „rooms without floors need firmware 0.10.0“ bei `get Panel check` | neue Firmware aufspielen oder `floors` anlegen |
+| Display wird dunkel | Attribut `dim`, zum Ausschalten `deleteattr Panel dim` |
 | „offline“ | FHEM erreicht das Gerät selbst nicht |
 | „Unknown module WallDisplay“ | `reload 98_WallDisplay.pm` fehlt |
 | Selbsttest: Das Display antwortet nicht | Zeile `test_report` in der `readingList` fehlt oder `remote_test` ist aus |

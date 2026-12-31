@@ -4,7 +4,7 @@
 
 [Deutsch](az-touch-esp32.de.md) · [Manufacturer's page](https://www.hwhardsoft.de/english/projects/arduitouch-esp/)
 
-**Not tested on a real board yet.** The firmware starts in an emulator, which knows neither display, touch nor Wi-Fi. Reports are welcome.
+**Runs for one tester.** With the test version 0.9.0 picture and colours are right on an "AZ-Touch MOD Version 01-03". Other boards have not been tested yet, reports are welcome.
 
 Wall housing from AZ-Delivery, formerly ArduiTouch, with an ESP32 DevKitC plugged in. The same housing with an ESP8266 (D1 mini) does not work.
 

@@ -1066,6 +1066,9 @@ attr Display_MQTT readingList wall-display/command:.* command\
   wall-display/info:.* { json2nameValue($EVENT, "info_", $JSONMAP) }
 define Panel WallDisplay Display_MQTT</pre>
   Without a topic prefix it is taken from the readingList.</ul><br>
+  <b>Add a new device</b>
+  <ul><code>attr MyCoffee displayRoom kitchen</code><br><code>attr MyCoffee displayName Coffee</code><br>
+  Afterwards <code>get &lt;name&gt; check</code> shows whether everything was recognised. The display gets the new plan by itself.</ul><br>
   <a id="WallDisplay-set"></a>
   <b>Set</b>
   <ul>
@@ -1083,7 +1086,7 @@ define Panel WallDisplay Display_MQTT</pre>
   <b>Get</b>
   <ul>
     <li><a id="WallDisplay-get-check"></a>check<br>Problems in the configuration and the recognised types.</li>
-    <li><a id="WallDisplay-get-plan"></a>plan, states<br>The messages for the display. Nothing is sent.</li>
+    <li><a id="WallDisplay-get-plan"></a><a id="WallDisplay-get-states"></a>plan, states<br>The messages for the display. Nothing is sent.</li>
     <li><a id="WallDisplay-get-selftest"></a>selftest<br>Result of the last self test with all errors.</li>
     <li><a id="WallDisplay-get-test"></a>test &lt;command as JSON&gt;<br>Shows what a command from the display would do. Nothing is switched.</li>
   </ul><br>
@@ -1114,12 +1117,13 @@ attr MyLamp displayName Ceiling</pre>
     <li><a id="WallDisplay-attr-outdoorTemp"></a>outdoorTemp<br>List of <code>device:reading</code>, only values of the last 30 minutes count. If a device has the reading power with the value off, it is preferred.</li>
     <li><a id="WallDisplay-attr-neverControl"></a>neverControl<br>Regular expression with devices that must never be controlled, e.g. gates. Such a device is refused even with displayRoom.</li>
     <li><a id="WallDisplay-attr-disable"></a>disable<br>Sends nothing and executes nothing.</li>
-  </ul><br>
+  </ul>
+  Limits: 10 floors, 24 rooms, 16 elements per room, 128 elements in total.<br><br>
   <b>Attributes of the shown devices</b>
   <ul>
-    <li>displayRoom: id of the room. With several displays <code>display:room</code> limits it to one of them (displayMonitor: option display=name).</li>
-    <li>displayName: label, <code>german|english</code> or one text, at most 20 characters. Default: alias.</li>
-    <li>displayOptions: name=value, separated by spaces. Usually not necessary.
+    <li><a id="WallDisplay-attr-displayRoom"></a>displayRoom: id of the room from the attribute rooms, e.g. <code>kitchen</code>. With several displays <code>display:room</code> limits it to one of them (displayMonitor: option display=name).</li>
+    <li><a id="WallDisplay-attr-displayName"></a>displayName: label, <code>german|english</code> or one text, at most 20 characters. Default: alias.</li>
+    <li><a id="WallDisplay-attr-displayOptions"></a>displayOptions: name=value, separated by spaces. Usually not necessary.
       <ul>
         <li>type: hue, zigbee, wled, dimmer, nanoleaf, tasmota, tplink, switch, wfrac, shutter, somfy. Default: recognised.</li>
         <li>order: number for the position in the room. field: name in the state. id: name in the command.</li>
@@ -1131,9 +1135,23 @@ attr MyLamp displayName Ceiling</pre>
         <li>before="cancel x quiet|set y off": FHEM commands before every command.</li>
         <li>min, max, step, modes, fans: limits of an air conditioner.</li>
       </ul></li>
-    <li>displayMonitor: shows the device on the read-only page: <code>contact</code>, <code>motion</code>, <code>power</code> or <code>gate</code>, then options
+    <li><a id="WallDisplay-attr-displayMonitor"></a>displayMonitor: shows the device on the read-only page: <code>contact</code>, <code>motion</code>, <code>power</code> or <code>gate</code>, then options
       name="Haust&uuml;r|Front door", reading, timeReading, maxAge (seconds until grey), order, field, for gates closed and open (readings of the end switches).</li>
-  </ul>
+  </ul><br>
+  <a id="WallDisplay-readings"></a>
+  <b>Readings</b>
+  <ul>
+    <li>state: online, offline, unknown or disabled, with "configuration error" if the display cannot use the plan</li>
+    <li>problems: everything <code>get check</code> complains about, or none</li>
+    <li>rooms, elements, rev: size and checksum of the plan</li>
+    <li>firmware, ip: reported by the display</li>
+    <li>lastCommand, lastResult: last command of the display and whether it was accepted</li>
+    <li>selfTest, selfTestInfo, selfTestErrors: result of the last self test</li>
+    <li>debug, debugMinutesLeft: remote access for tests</li>
+  </ul><br>
+  <b>New firmware</b>
+  <ul>Over USB or, once the display has a password for it, over Wi-Fi. <code>tools/usb_setup.py --ota-password</code> sets this password over USB, see the
+  <a href="https://github.com/RaspiLED/fhem-walldisplay/blob/main/docs/en/guide.md">guide</a>. The module itself does not update the display.</ul>
 </ul>
 
 =end html
@@ -1158,7 +1176,7 @@ attr Display_MQTT readingList wall-display/command:.* command\
 define Panel WallDisplay Display_MQTT</pre>
   Ohne Topic-Pr&auml;fix wird es aus der readingList genommen.</ul><br>
   <b>Neues Ger&auml;t aufnehmen</b>
-  <ul><code>attr MyCoffee displayRoom kitchen</code><br><code>attr MyCoffee displayName Kaffee|Coffee</code><br>
+  <ul><code>attr MyCoffee displayRoom kitchen</code><br><code>attr MyCoffee displayName Kaffee</code><br>
   Danach zeigt <code>get &lt;Name&gt; check</code>, ob alles erkannt wurde. Das Display bekommt den neuen Plan von selbst.</ul><br>
   <a id="WallDisplay-set"></a>
   <b>Set</b>
@@ -1177,7 +1195,7 @@ define Panel WallDisplay Display_MQTT</pre>
   <b>Get</b>
   <ul>
     <li><a id="WallDisplay-get-check"></a>check<br>Fehler in der Konfiguration und die erkannten Ger&auml;tearten.</li>
-    <li><a id="WallDisplay-get-plan"></a>plan, states<br>Die Nachrichten f&uuml;r das Display. Es wird nichts gesendet.</li>
+    <li><a id="WallDisplay-get-plan"></a><a id="WallDisplay-get-states"></a>plan, states<br>Die Nachrichten f&uuml;r das Display. Es wird nichts gesendet.</li>
     <li><a id="WallDisplay-get-selftest"></a>selftest<br>Ergebnis des letzten Selbsttests mit allen Fehlern.</li>
     <li><a id="WallDisplay-get-test"></a>test &lt;Befehl als JSON&gt;<br>Zeigt, was ein Befehl vom Display ausl&ouml;sen w&uuml;rde. Es wird nichts geschaltet.</li>
   </ul><br>
@@ -1208,12 +1226,13 @@ attr MyLamp displayName Decke</pre>
     <li><a id="WallDisplay-attr-outdoorTemp"></a>outdoorTemp<br>Liste aus <code>Ger&auml;t:Reading</code>, nur Werte der letzten 30 Minuten z&auml;hlen. Hat ein Ger&auml;t das Reading power mit dem Wert off, wird es bevorzugt.</li>
     <li><a id="WallDisplay-attr-neverControl"></a>neverControl<br>Regul&auml;rer Ausdruck mit Ger&auml;ten, die nie geschaltet werden d&uuml;rfen, z.B. Tore. Sie werden auch mit displayRoom abgelehnt.</li>
     <li><a id="WallDisplay-attr-disable"></a>disable<br>Sendet nichts und f&uuml;hrt nichts aus.</li>
-  </ul><br>
+  </ul>
+  Grenzen: 10 Etagen, 24 R&auml;ume, 16 Elemente je Raum, 128 Elemente insgesamt.<br><br>
   <b>Attribute der angezeigten Ger&auml;te</b>
   <ul>
-    <li>displayRoom: id des Raums. Bei mehreren Displays gilt <code>Display:Raum</code> nur f&uuml;r eines davon (displayMonitor: Option display=Name).</li>
-    <li>displayName: Beschriftung, <code>deutsch|englisch</code> oder ein Text, h&ouml;chstens 20 Zeichen. Ohne Angabe gilt der alias.</li>
-    <li>displayOptions: Name=Wert, mit Leerzeichen getrennt. Meist nicht n&ouml;tig.
+    <li><a id="WallDisplay-attr-displayRoom"></a>displayRoom: id des Raums aus dem Attribut rooms, z.B. <code>kitchen</code>. Bei mehreren Displays gilt <code>Display:Raum</code> nur f&uuml;r eines davon (displayMonitor: Option display=Name).</li>
+    <li><a id="WallDisplay-attr-displayName"></a>displayName: Beschriftung, <code>deutsch|englisch</code> oder ein Text, h&ouml;chstens 20 Zeichen. Ohne Angabe gilt der alias.</li>
+    <li><a id="WallDisplay-attr-displayOptions"></a>displayOptions: Name=Wert, mit Leerzeichen getrennt. Meist nicht n&ouml;tig.
       <ul>
         <li>type: hue, zigbee, wled, dimmer, nanoleaf, tasmota, tplink, switch, wfrac, shutter, somfy. Ohne Angabe wird die Art erkannt.</li>
         <li>order: Zahl f&uuml;r die Position im Raum. field: Name im Zustand. id: Name im Befehl.</li>
@@ -1225,9 +1244,23 @@ attr MyLamp displayName Decke</pre>
         <li>before="cancel x quiet|set y off": FHEM-Befehle vor jedem Befehl.</li>
         <li>min, max, step, modes, fans: Grenzen einer Klimaanlage.</li>
       </ul></li>
-    <li>displayMonitor: Zeigt das Ger&auml;t auf der reinen Anzeigeseite: <code>contact</code>, <code>motion</code>, <code>power</code> oder <code>gate</code>, danach Optionen
+    <li><a id="WallDisplay-attr-displayMonitor"></a>displayMonitor: Zeigt das Ger&auml;t auf der reinen Anzeigeseite: <code>contact</code>, <code>motion</code>, <code>power</code> oder <code>gate</code>, danach Optionen
       name="Haust&uuml;r|Front door", reading, timeReading, maxAge (Sekunden, bis der Wert grau wird), order, field, bei Toren closed und open (Readings der Endschalter).</li>
-  </ul>
+  </ul><br>
+  <a id="WallDisplay-readings"></a>
+  <b>Readings</b>
+  <ul>
+    <li>state: online, offline, unknown oder disabled, dazu "configuration error", wenn das Display den Plan nicht verwenden kann</li>
+    <li>problems: alles, was <code>get check</code> bem&auml;ngelt, sonst none</li>
+    <li>rooms, elements, rev: Gr&ouml;&szlig;e und Pr&uuml;fsumme des Plans</li>
+    <li>firmware, ip: vom Display gemeldet</li>
+    <li>lastCommand, lastResult: letzter Befehl vom Display und ob er angenommen wurde</li>
+    <li>selfTest, selfTestInfo, selfTestErrors: Ergebnis des letzten Selbsttests</li>
+    <li>debug, debugMinutesLeft: Testzugang des Displays</li>
+  </ul><br>
+  <b>Neue Firmware</b>
+  <ul>&Uuml;ber USB oder, sobald das Display ein Passwort daf&uuml;r hat, &uuml;ber WLAN. Dieses Passwort setzt <code>tools/usb_setup.py --ota-password</code> &uuml;ber USB, siehe
+  <a href="https://github.com/RaspiLED/fhem-walldisplay/blob/main/docs/de/anleitung.md">Anleitung</a>. Das Modul selbst aktualisiert das Display nicht.</ul>
 </ul>
 
 =end html_DE
