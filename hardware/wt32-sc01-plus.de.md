@@ -23,9 +23,5 @@ Fertiges Modul von Wireless-Tag mit Display, Touch und ESP32-S3.
 
 **Hinweise**
 
-- Eine fertige Datei gibt es noch nicht. So baut man sie selbst, danach geht es weiter wie in der [Anleitung](../docs/de/anleitung.md):
-  ```bash
-  cd firmware
-  esphome -s board wt32-sc01-plus run download.yaml
-  ```
+- Bei esptool heißt der Chip `--chip esp32s3`, sonst geht alles wie in der [Anleitung](../docs/de/anleitung.md).
 - Eine Taste für die Einrichtung fehlt, denn GPIO0 gehört hier zum Display. Beim ersten Start öffnet sie sich von selbst, später ändert man die Werte [über USB](../docs/de/anleitung.md#weg-b-über-usb).

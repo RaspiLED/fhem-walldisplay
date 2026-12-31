@@ -43,12 +43,12 @@ Hat autocreate schon ein Gerät mit dieser Kennung angelegt, kann man es behalte
 
 ### Fertige Firmware (empfohlen)
 
-1. Bei den [Releases](https://github.com/RaspiLED/fhem-walldisplay/releases/latest) die Datei `walldisplay-…-factory.bin` für das eigene Board laden. Für AZ-Touch und ESP32 TFT Combiner gibt es bisher nur eine [Testversion](https://github.com/RaspiLED/fhem-walldisplay/releases/tag/test-1).
+1. Bei den [Releases](https://github.com/RaspiLED/fhem-walldisplay/releases/latest) die Datei `walldisplay-…-factory.bin` für das eigene Board laden. Seit Version 0.11.0 gibt es sie für jedes Board außer dem Pico.
 2. Das Board per USB anschließen und in Chrome oder Edge [web.esphome.io](https://web.esphome.io) öffnen: **Connect**, den Anschluss wählen, **Install** und die Datei auswählen. Oder mit [esptool](https://docs.espressif.com/projects/esptool/) aufspielen:
    ```bash
    esptool --chip esp32c6 write-flash 0x0 walldisplay-…-factory.bin
    ```
-   Bei AZ-Touch und TFT Combiner heißt es `--chip esp32`.
+   Bei AZ-Touch und TFT Combiner heißt es `--chip esp32`, beim WT32-SC01 Plus `--chip esp32s3`.
 3. Das Display zeigt jetzt die Einrichtung. WLAN und FHEM lassen sich auf zwei Wegen eintragen, beide speichern dasselbe:
 
 | Weg | Gut für | Man braucht |
