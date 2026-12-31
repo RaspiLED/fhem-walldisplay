@@ -87,7 +87,7 @@ sub WallDisplay_Attr {
       (undef, $err) = WallDisplay_Lines($a, $v, 1) if $err && $a eq "rooms";
       return $err if $err;
     } elsif ($a eq "dim") {
-      return "dim: <seconds 5-86400, 0 = never> [<percent 0-100>]" if !WallDisplay_Dim($v);
+      return "dim: <seconds 5-86400, 0 = never> [<percent 0-100>]" if !(() = WallDisplay_Dim($v));   # counts the values, 0 percent is fine
     } elsif ($a eq "neverControl") {
       return "neverControl: invalid regular expression" if !defined(eval { qr/^(?:$v)$/ });
     }
