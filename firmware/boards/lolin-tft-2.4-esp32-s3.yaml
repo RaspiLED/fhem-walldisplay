@@ -1,0 +1,81 @@
+# LOLIN (Wemos) TFT-2.4 Touch Shield with an ESP32-S3: ILI9341 display 240 x 320, XPT2046 touch, at least 4 MB flash
+# The same pins fit two ways: a LOLIN S3 mini plugged into the shield, or any ESP32-S3 board wired to its row of holes.
+# Not tested on a real display yet.
+substitutions:
+  board: lolin-tft-2.4-esp32-s3
+  zoom: 1   # texts and keys, see the Waveshare board
+
+packages:
+  # Values until the touch has been set up on the display
+  touch: !include {file: ../parts/touch.yaml, vars: {swap: "false", mirror_x: "true", mirror_y: "false", x_min: 280, x_max: 3860, y_min: 340, y_max: 3860}}
+
+esp32:
+  variant: esp32s3
+  board: esp32-s3-devkitc-1
+  flash_size: 4MB
+  framework:
+    type: esp-idf
+
+binary_sensor:
+  - platform: gpio
+    id: boot_key
+    pin: {number: GPIO0, inverted: true, mode: {input: true, pullup: true}, ignore_strapping_warning: true}
+    filters: [{delayed_on: 20ms}]
+    on_press:
+      - logger.log: "BOOT key"
+      - script.execute: {id: turn_page, by: 1}
+    on_click:   # hold for 5 seconds, then let go: setup page. 12 seconds: set up the touch again
+      - min_length: 5s
+        max_length: 12s
+        then:
+          - script.execute: enter_setup
+      - min_length: 12001ms
+        max_length: 60s
+        then:
+          - script.execute: {id: touch_setup_run, again: true}
+
+# D5, D7 and D6 of the shield
+spi:
+  clk_pin: GPIO12
+  mosi_pin: GPIO11
+  miso_pin: GPIO13
+
+touchscreen:
+  - platform: xpt2046
+    id: touch
+    display: lcd
+    cs_pin: GPIO18   # D3
+    # No interrupt pin: the shield does not lead it to the plug
+    update_interval: 50ms
+    threshold: 400
+    # Direction and limits: parts/touch.yaml
+    calibration: {x_min: 280, x_max: 3860, y_min: 340, y_max: 3860}
+
+# Without a connection the shield keeps the light on. On the S3 mini this is D4, only after closing the solder bridge
+output:
+  - platform: ledc
+    pin: GPIO16
+    id: backlight_pwm
+
+light:
+  - platform: monochromatic
+    output: backlight_pwm
+    name: Backlight
+    id: backlight
+    restore_mode: ALWAYS_ON
+    gamma_correct: 1   # 10 % for dimming stays visible
+
+display:
+  - platform: mipi_spi
+    id: lcd
+    model: ILI9341
+    cs_pin: GPIO4    # D0
+    dc_pin: GPIO10   # D8
+    # No reset pin: the display hangs on the reset of the board, on the S3 mini through the shield
+    data_rate: 20MHz
+    auto_clear_enabled: false
+    update_interval: never
+    invert_colors: false
+
+lvgl:
+  buffer_size: 12%   # no PSRAM

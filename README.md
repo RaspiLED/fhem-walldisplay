@@ -48,6 +48,7 @@ Next step: [install the firmware](docs/en/guide.md#3-install-the-firmware). The 
 | [AZ-Touch with ESP32](hardware/az-touch-esp32.md) | 240 x 320, touch | runs for one tester, reports welcome |
 | [ESP32 TFT Combiner](hardware/esp32-tft-combiner.md) | 320 x 480, touch | not tested on a real board yet, testers welcome |
 | [WT32-SC01 Plus](hardware/wt32-sc01-plus.md) | 320 x 480, touch | not tested on a real board yet, testers welcome |
+| [LOLIN TFT-2.4 with an ESP32-S3](hardware/lolin-tft-2.4-esp32-s3.md) | 240 x 320, touch | not tested on a real board yet. Plug in a LOLIN S3 mini or wire up another ESP32-S3 board |
 | [ESP32-S3 without display](firmware/boards/esp32-s3-no-display.yaml) | none, no touch | only for testing Wi-Fi, MQTT and updates. Any ESP32-S3 with at least 4 MB flash |
 | [Pico-ResTouch-LCD-3.5 with a Raspberry Pi Pico W](hardware/pico-restouch-lcd-3.5.md) | 320 x 480, touch | not tested on a real board yet, build it yourself, no setup page |
 

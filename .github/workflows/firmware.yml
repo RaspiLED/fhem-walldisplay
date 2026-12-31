@@ -23,6 +23,7 @@ jobs:
           - esp32-tft-combiner
           - wt32-sc01-plus
           - esp32-s3-no-display
+          - lolin-tft-2.4-esp32-s3
     env:
       BOARD: ${{ matrix.board }}
     steps:

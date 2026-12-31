@@ -26,7 +26,7 @@ namespace rooms {
 
 static const char *const LOG = "rooms";
 static const int VERSION = 3;
-static const char *const FIRMWARE = "0.11.1";
+static const char *const FIRMWARE = "0.12.0";
 static std::string board;   // name of the board file, tells FHEM which file is the right one for an update
 static const int MAX_FLOORS = 10, MAX_ROOMS = 24, MAX_PER_ROOM = 16, MAX_ELEMENTS = 128, MAX_BYTES = 2048;
 

@@ -1,3 +1,4 @@
+2026-12-31 firmware 0.12.0: board lolin-tft-2.4-esp32-s3, LOLIN TFT-2.4 Touch Shield with a LOLIN S3 mini or wired to any ESP32-S3 (not tested on a real display yet)
 2026-12-31 firmware 0.11.1: board esp32-s3-no-display, any ESP32-S3 without display and touch as a test device
 2026-12-31 1.4.0 set ota: FHEM fetches the firmware from GitHub and installs it on the display over Wi-Fi
 2026-12-31 boards WT32-SC01 Plus and Pico-ResTouch-LCD-3.5 with Raspberry Pi Pico W by JoWiemann (not tested on real boards yet)
