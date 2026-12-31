@@ -17,7 +17,7 @@ A small touch display for the wall that shows and controls the rooms of a [FHEM]
 
 | File | What for |
 |---|---|
-| `walldisplay-…-factory.bin` | **the right file to install over USB**, the first time and for new versions |
+| `walldisplay-…-factory.bin` | **the right file to install over USB**, with the name of your board, the first time and for new versions |
 | `walldisplay-usb-setup.html` | page for Chrome or Edge to enter Wi-Fi and FHEM over USB (not needed for setup with a phone) |
 | `walldisplay-…-ota.bin` | only for updates over Wi-Fi with ESPHome |
 | `SHA256SUMS`, `licenses.zip` | checksums and licenses |

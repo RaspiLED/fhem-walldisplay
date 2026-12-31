@@ -1,9 +1,12 @@
 # Builds the ready-made firmware from this public source, so it cannot contain anybody's private data.
+# Every pull request that touches the firmware builds all boards as a check.
 # A tag like v0.7.0 creates a draft release with the files. It becomes public only when it is published by hand.
 name: Firmware
 on:
   push:
     tags: ["v*"]
+  pull_request:
+    paths: ["firmware/**", "tools/**", ".github/workflows/firmware.yml"]
   workflow_dispatch:
 permissions:
   contents: read
@@ -11,8 +14,16 @@ jobs:
   build:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        board:
+          - waveshare-esp32-c6-touch-lcd-1.47
+          - az-touch-esp32
+          - esp32-tft-combiner
+          - wt32-sc01-plus
     env:
-      BOARD: waveshare-esp32-c6-touch-lcd-1.47
+      BOARD: ${{ matrix.board }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -28,7 +39,7 @@ jobs:
           echo "VERSION=$v" >> "$GITHUB_ENV"
       - run: pip install esphome==2026.12.2
       - run: python tools/make_page.py && git diff --exit-code
-      - run: esphome compile firmware/download.yaml
+      - run: esphome -s board "$BOARD" compile firmware/download.yaml
       - name: Collect files
         run: |
           bin=$(find firmware/.esphome -name firmware.factory.bin | head -1)
@@ -37,26 +48,48 @@ jobs:
           cp "$bin" "dist/walldisplay-$VERSION-$BOARD-factory.bin"
           cp "$(dirname "$bin")/firmware.ota.bin" "dist/walldisplay-$VERSION-$BOARD-ota.bin"
           tools/collect_licenses.sh "$build" licenses
-          (cd licenses && zip -qr ../dist/licenses.zip .)
-          cp docs/setup/index.html dist/walldisplay-usb-setup.html
-          (cd dist && sha256sum * > SHA256SUMS && cat SHA256SUMS)
+          mv licenses dist/licenses
+          (cd dist && sha256sum *.bin)
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: firmware
+          name: firmware-${{ matrix.board }}
           path: dist/
+  # The Pico has no setup page, its firmware contains the values of one house. So this is only a check, there is no file to download.
+  pico:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - run: pip install esphome==2026.12.2
+      - run: cp firmware/secrets.example.yaml firmware/secrets.yaml && esphome compile firmware/example-pico.yaml
   release:
     if: github.ref_type == 'tag'
-    needs: build
+    needs: [build, pico]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: firmware
+          pattern: firmware-*
+          merge-multiple: true
           path: dist
+      - name: Licenses, setup page and checksums
+        run: |
+          (cd dist/licenses && zip -qr ../licenses.zip .)
+          rm -r dist/licenses
+          cp docs/setup/index.html dist/walldisplay-usb-setup.html
+          (cd dist && sha256sum * > SHA256SUMS && cat SHA256SUMS)
       - name: Draft release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --draft --title "Firmware ${GITHUB_REF_NAME#v}" --notes "New display: install the factory file over USB, then enter Wi-Fi and FHEM with a phone or over USB (walldisplay-usb-setup.html), see docs. Source code: this tag. Neues Display: factory-Datei per USB aufspielen, dann WLAN und FHEM mit dem Handy oder über USB (walldisplay-usb-setup.html) eintragen, siehe Anleitung."
+          gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --draft --title "Firmware ${GITHUB_REF_NAME#v}" --notes "New display: install the factory file for your board over USB, then enter Wi-Fi and FHEM with a phone or over USB (walldisplay-usb-setup.html), see docs. Source code: this tag. Neues Display: factory-Datei für das eigene Board per USB aufspielen, dann WLAN und FHEM mit dem Handy oder über USB (walldisplay-usb-setup.html) eintragen, siehe Anleitung."

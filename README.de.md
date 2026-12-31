@@ -17,7 +17,7 @@ Ein kleines Touch-Display für die Wand, das die Räume eines [FHEM](https://fhe
 
 | Datei | Wofür |
 |---|---|
-| `walldisplay-…-factory.bin` | **die richtige Datei zum Aufspielen per USB**, beim ersten Mal und bei neuen Versionen |
+| `walldisplay-…-factory.bin` | **die richtige Datei zum Aufspielen per USB**, mit dem Namen des eigenen Boards, beim ersten Mal und bei neuen Versionen |
 | `walldisplay-usb-setup.html` | Seite für Chrome oder Edge, um WLAN und FHEM über USB einzutragen (nicht nötig bei Einrichtung mit dem Handy) |
 | `walldisplay-…-ota.bin` | nur für Updates über WLAN mit ESPHome |
 | `SHA256SUMS`, `licenses.zip` | Prüfsummen und Lizenzen |
