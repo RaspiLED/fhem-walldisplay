@@ -47,7 +47,7 @@ Nothing has to be retained. Order after `hello` = `all`: overview, all rooms of 
 | `id` | `a-z`, `0-9`, `_`, at most 12 characters. Not allowed for rooms: `monitor`, `weather` |
 | `name` | label, at most 20 characters per language. Either text or `{"de":"..","en":".."}`. If one language is missing, the other one is shown |
 | `floors` | may be empty or missing since firmware 0.10.0, then the rooms are shown in one list and need no `floor` |
-| `floor` | floor of the room. A floor with only one room opens it directly |
+| `floor` | floor of the room. A floor with only one room opens it directly. If the whole plan has only one room (without `monitor`), there is no list of rooms |
 | `dim` | optional, `{"after":60,"to":10}`: seconds without a touch, then percent of the backlight, 0 = off. `after` 0 or missing: always bright. Since firmware 0.10.0, older ones ignore it |
 | `colors` | in the overview, optional: up to 9 colors `RRGGBB` for the color keys of all lamps. Since firmware 0.13.0, older ones ignore it and all other fields of colors |
 | `control` | in the overview, optional: `sliders` opens the page of a lamp with sliders instead of keys. The key at the top right changes between them |

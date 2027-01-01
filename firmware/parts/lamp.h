@@ -70,6 +70,16 @@ static bool same_color(uint32_t a, uint32_t b) {
 }
 static bool same_white(int a, int b) { return a > 0 && b > 0 && std::abs(1e6f / a - 1e6f / b) < 5; }
 
+// The finger on a slider. A tap sets the value where the finger landed: what it moves by while it rolls off the glass does not count.
+// Values go in steps, a finger on a small display cannot hit single percents
+struct Grip {
+  int from = 0; bool moving = false;
+  int start(int x) { from = x; moving = false; return x; }
+  int move(int x, int slack) { moving = moving || std::abs(x - from) > slack; return moving ? x : from; }
+};
+static int percent_at(float p) { return std::max(1, (int) lroundf(p * 20) * 5); }
+static int hue_at(float p) { return std::min(359, (int) lroundf(p * 36) * 10); }   // 359, not 360: the knob stays at the right end
+
 // Commands of a lamp, the inner part of the message
 static std::string color_command(uint32_t c) { return "\"rgb\":\"" + hex(c) + "\""; }
 static std::string white_command(int kelvin) { return "\"ct\":" + std::to_string(kelvin); }

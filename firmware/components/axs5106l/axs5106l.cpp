@@ -30,24 +30,34 @@ void AXS5106LTouchscreen::setup() {
 }
 
 void AXS5106LTouchscreen::update_touches() {
+  // One empty or failed reading is not yet a lifted finger, otherwise a drag would break off and a short tap could be over before LVGL sees it
+  if (this->read_point_()) {
+    this->empty_ = 0;
+  } else if (!this->touches_.empty() && ++this->empty_ < 2) {
+    this->skip_update_ = true;
+  }
+}
+
+bool AXS5106LTouchscreen::read_point_() {
   uint8_t reg = REG_TOUCH_DATA;
   uint8_t buf[FRAME_LEN];
   if (this->write(&reg, 1) != i2c::ERROR_OK)
-    return;
+    return false;
   delayMicroseconds(300);
   if (this->read(buf, FRAME_LEN) != i2c::ERROR_OK)
-    return;
+    return false;
 
   uint8_t points = buf[1];
   if (points == 0 || points > 2)
-    return;
+    return false;
 
   uint16_t x = ((uint16_t) (buf[2] & 0x0F) << 8) | buf[3];
   uint16_t y = ((uint16_t) (buf[4] & 0x0F) << 8) | buf[5];
   if ((x == 0x0FFF && y == 0x0FFF) || x > 4090 || y > 4090)
-    return;
+    return false;
 
   this->add_raw_touch_position_(0, x, y);
+  return true;
 }
 
 void AXS5106LTouchscreen::dump_config() {

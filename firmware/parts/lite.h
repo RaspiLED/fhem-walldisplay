@@ -124,7 +124,7 @@ enum Action : uint8_t { A_NONE, A_TAB, A_FLOOR, A_ROOM, A_BACK, A_PAGE, A_LAMP, 
 static int tab = HOME, floor_ = -1, room = -1, page_nr = 0;   // floor_ -1: list of floors, room -1: list of rooms
 // Page of a lamp with colors. e: the element, sliding: the slider under the finger
 enum { S_BRIGHT, S_HUE, S_SAT, S_TONE };
-struct LampPage { int e = -1, mode = COLOR_MODE, hue = 30, sat = 100, kelvin = 2700, bright = 50, sliding = -1, slot = -1; bool sliders = false; uint32_t until = 0; std::string save, again; };
+struct LampPage { int e = -1, mode = COLOR_MODE, hue = 30, sat = 100, kelvin = 2700, bright = 50, sliding = -1, slot = -1; bool sliders = false; uint32_t until = 0; std::string save, again; Grip grip; };
 static LampPage shown;
 static uint32_t lamp_color(const Lamp &l) { return l.ct > 0 ? of_white(l.ct) : l.rgb >= 0 ? (uint32_t) l.rgb : ui::NO_COLOR; }
 static const std::vector<uint32_t> &lamp_colors(const Lamp &l) { return l.colors.empty() ? plan.colors : l.colors; }
@@ -356,7 +356,9 @@ static void page_lamp(Pass &p) {
   auto slider = [&](int nr, Text name, const std::string &value, float place) {
     const int top = y + 20, h = 30, STEP = 4;
     y += LEFT / 3;
-    if (Pass::inside(p.finger, X - 8, top - 4, WIDE + 16, h + 8)) { p.action = A_SLIDE; p.arg = nr; }
+    if (Pass::inside(p.finger, 0, top - 20, W, LEFT / 3)) {   // the whole row, also the name
+      p.action = A_SLIDE; p.arg = nr;
+    }
     if (!p.it) return;
     p.text(X, top - 20, fonts.text, ui::QUIET, text(name)); p.text(X + WIDE, top - 20, fonts.text, ui::TEXT, value, TextAlign::TOP_RIGHT);
     int knob = lroundf(place * (WIDE - 8));
@@ -387,12 +389,15 @@ static void page_status(Pass &p) {
   else line(text(T_PLAN), plan.complete, plan.complete ? std::to_string(plan.rooms.size() - (plan.monitor >= 0)) + " " + text(T_ROOMS_N) : text(T_NONE));
 }
 
+// With a single room the list of rooms would only be in the way
+static int only_room() { return plan.rooms.size() - (plan.monitor >= 0) == 1 ? 0 : -1; }   // the monitor comes last
+
 static void page(Pass &p) {
   if (tab == HOME) page_home(p);
   else if (tab == STATUS) page_status(p);
   else if (tab == WATCH && plan.complete && plan.monitor >= 0) page_room(p, plan.monitor, false);
   else if (tab == ROOMS && plan.complete && shown.e >= 0) page_lamp(p);
-  else if (tab == ROOMS && plan.complete && room >= 0) page_room(p, room, true);
+  else if (tab == ROOMS && plan.complete && (room >= 0 || only_room() >= 0)) page_room(p, room >= 0 ? room : only_room(), only_room() < 0);
   else page_list(p);
   static const char *const ICON[] = {"\uE88A", "\uE241", "\uE8F4", "\uE88E"};   // home, list, eye, info
   bool watch = plan.complete && plan.monitor >= 0;
@@ -411,12 +416,12 @@ static void open_lamp(int e) {
   shown.mode = !l.color || (l.max && l.ct > 0) ? WHITE_MODE : COLOR_MODE;
   follow_lamp();
 }
-static void slide(int x) {   // the finger moves, nothing is sent yet
+static void slide(int x) {   // nothing is sent yet
   const Lamp &l = plan.lamps[plan.elements[shown.e].colored];
   float f = std::clamp((x - 12) / (float) (W - 24), 0.0f, 1.0f);
-  if (shown.sliding == S_BRIGHT) shown.bright = std::max(1, (int) lroundf(f * 100));
-  if (shown.sliding == S_HUE) shown.hue = lroundf(f * 359);
-  if (shown.sliding == S_SAT) shown.sat = lroundf(f * 100);
+  if (shown.sliding == S_BRIGHT) shown.bright = percent_at(f);
+  if (shown.sliding == S_HUE) shown.hue = hue_at(f);
+  if (shown.sliding == S_SAT) shown.sat = f < 0.025f ? 0 : percent_at(f);
   if (shown.sliding == S_TONE) shown.kelvin = white_at(f, l.min, l.max);
 }
 static void slid() {
@@ -503,7 +508,7 @@ static void touched(int x, int y) {
   last_touch = esphome::millis();
   if (down) {
     static uint32_t drawn = 0;
-    if (shown.sliding >= 0) { slide(x); if (last_touch - drawn >= 120) { drawn = last_touch; dirty = true; } }
+    if (shown.sliding >= 0) { slide(shown.grip.move(x, 8)); if (last_touch - drawn >= 120) { drawn = last_touch; dirty = true; } }
     return;
   }
   down = true; held = false; down_at = {x, y}; down_since = last_touch;
@@ -512,7 +517,7 @@ static void touched(int x, int y) {
   else {
     dirty = true;
     Pass p{nullptr, &down_at}; page(p);
-    if (p.action == A_SLIDE && lamp_ready()) { shown.sliding = p.arg; slide(x); }
+    if (p.action == A_SLIDE && lamp_ready()) { shown.sliding = p.arg; slide(shown.grip.start(x)); }
   }
 }
 static void released() {
