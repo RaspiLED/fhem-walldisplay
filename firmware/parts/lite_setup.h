@@ -62,6 +62,23 @@ static std::string random_text(int n) {
 }
 
 // ---------- Start ----------
+// Is the backlight connected to this pin? The shield pulls its TFT_LED up to 3.3 V with 10 kOhm. So the pin is discharged and let go:
+// with the solder bridge it is high again after about 1 us, an open pin stays low much longer. Pin -1: nothing to check, always connected
+static bool backlight_connected(int pin) {
+  if (pin < 0) return true;
+  int high = 0;
+  for (int i = 0; i < 8; i++) {
+    noInterrupts();
+    digitalWrite(pin, LOW); pinMode(pin, OUTPUT); delayMicroseconds(20);
+    pinMode(pin, INPUT); delayMicroseconds(20);
+    high += digitalRead(pin);
+    interrupts();
+  }
+  pinMode(pin, OUTPUT); digitalWrite(pin, HIGH);
+  ESP_LOGI(LOG, "Backlight: %d of 8 high, %s", high, high == 8 ? "connected" : "not connected, always on");
+  return high == 8;
+}
+
 static void apply(esphome::ESPHomeOTAComponent *ota) {
   using namespace settings;
   load();
@@ -69,7 +86,7 @@ static void apply(esphome::ESPHomeOTAComponent *ota) {
   auto &m = pico_mqtt::instance;
   m.configure(v[HOST], atoi(v[PORT].c_str()), v[USER], v[MQTT_PW], v[CLIENT], v[PREFIX]);
   m.set_callbacks([]() { lite::connected(); }, []() { lite::disconnected(); });
-  for (const char *s : {"/plan", "/plan/+", "/state/+", "/alive", "/theme"}) m.subscribe(v[PREFIX] + s, [](const std::string &topic, const std::string &t) { lite::on_message(topic, t); });
+  for (const char *s : {"/plan", "/plan/+", "/state/+", "/alive", "/theme", "/reboot"}) m.subscribe(v[PREFIX] + s, [](const std::string &topic, const std::string &t) { lite::on_message(topic, t); });
   lite::prefix = v[PREFIX]; lite::home_name = v[HOME]; lite::lang = v[LANGUAGE] == "en" ? lite::EN : lite::DE;
   lite::publish = [](const std::string &topic, const std::string &t) { return pico_mqtt::instance.publish(topic, t); };
   lite::mqtt_connected = []() { return pico_mqtt::instance.is_connected(); };

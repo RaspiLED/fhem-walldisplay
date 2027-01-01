@@ -32,7 +32,7 @@ namespace rooms {
 
 static const char *const LOG = "rooms";
 static const int VERSION = 3;
-static const char *const FIRMWARE = "0.14.1";
+static const char *const FIRMWARE = "0.15.0";
 static std::string board;   // name of the board file, tells FHEM which file is the right one for an update
 static const int MAX_FLOORS = 10, MAX_ROOMS = 24, MAX_PER_ROOM = 16, MAX_ELEMENTS = 128, MAX_BYTES = 2048;
 
@@ -1104,6 +1104,18 @@ static void on_state(const std::string &id, const std::string &t) {
   ESP_LOGI(LOG, "State %s: %d elements, %d unknown", id.c_str(), n, open);
 }
 
+// Id of this start, also sent in info. <p>/reboot must name it: a retained or late message then cannot restart the display again and again
+static const std::string &boot_id() {
+  static std::string id;
+  if (id.empty()) { char b[12]; snprintf(b, sizeof(b), "b%08x", (unsigned) esphome::random_uint32()); id = b; }
+  return id;
+}
+static bool reboot_due = false;
+static void on_reboot(const std::string &t) {
+  if (t == boot_id()) { reboot_due = true; ESP_LOGW(LOG, "Restart from home"); }
+  else info_due = true;   // home does not know this start yet, tell it
+}
+
 static void on_message(const std::string &topic, const std::string &t) {
   std::string rest = topic.substr(std::min(topic.size(), prefix.size() + 1));
   if (rest == "plan") on_overview(t);
@@ -1115,6 +1127,7 @@ static void on_message(const std::string &topic, const std::string &t) {
     if (on_debug && !x.isNull() && x["on"].is<bool>()) on_debug(x["on"].as<bool>(), x["minutes"] | 15);
   }
   else if (rest == "theme") set_theme(t, true);
+  else if (rest == "reboot") on_reboot(t);
   else if (rest == "test") { if (on_test) on_test(t); }
   else if (rest == "alive") {
     if (!last_alive) ESP_LOGI(LOG, "First sign of life from home");
@@ -1180,6 +1193,7 @@ static std::string health() {
 #endif
 }
 static void tick(int64_t ts, int hour, int minute, int weekday, int day, int month, bool wifi, const std::string &ip, int rssi) {
+  if (reboot_due) esphome::App.safe_reboot();   // not in on_message, the MQTT client is still busy there
   now_ts = ts;
   check_dim();
   char b[8] = "--:--";
@@ -1201,7 +1215,8 @@ static void tick(int64_t ts, int hour, int minute, int weekday, int day, int mon
     info_due = false;
     mqtt_->publish(prefix + "/info", "{\"ip\":\"" + ip + "\",\"version\":\"" + FIRMWARE + "\",\"board\":\"" + board + "\",\"debug\":" + (debug_left > 0 ? "true" : "false") +
                    ",\"minutes_left\":" + std::to_string((debug_left + 59) / 60) +
-                   ",\"theme\":\"" + themes::now.name + "\",\"themes\":\"" + themes::names() + "\"" + health() + "}");
+                   ",\"theme\":\"" + themes::now.name + "\",\"themes\":\"" + themes::names() + "\"" +
+                   ",\"boot\":\"" + boot_id() + "\",\"uptime\":" + std::to_string(esphome::millis() / 1000) + health() + "}");
   }
   if (++count % 30 == 0) { for (auto &s : watch.slot) paint(s); paint_house(); }   // values turn grey with age
   if (incoming_since && now - incoming_since >= 15000) {
@@ -1391,7 +1406,7 @@ static void build(lv_obj_t *tiles, lv_obj_t *t_home, lv_obj_t *t_house, lv_obj_t
   load();
   if (language_changed) language_changed();
   auto cb = [](const std::string &topic, const std::string &t) { on_message(topic, t); };
-  for (const char *s : {"/plan", "/plan/+", "/state/+", "/alive", "/theme", "/debug", "/test"}) mqtt->subscribe(prefix + s, cb);
+  for (const char *s : {"/plan", "/plan/+", "/state/+", "/alive", "/theme", "/reboot", "/debug", "/test"}) mqtt->subscribe(prefix + s, cb);
 }
 
 }  // namespace rooms

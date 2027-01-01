@@ -133,6 +133,8 @@ Danach das Display etwa 90 Sekunden in Ruhe lassen, auch `usb_setup.py` startet 
 
 **Sicherheit:** Die Einrichtungsseite gibt es nur im eigenen WLAN des Displays, nie im Heimnetz. Über USB kann jeder die Einstellungen ändern, der an das Board herankommt. Die Zugangsdaten liegen unverschlüsselt im Speicher des Boards. Wer das Board in der Hand hat, kann sie auslesen.
 
+**Neu starten:** `set Panel reboot` startet das Display neu, `set TYPE=WallDisplay reboot` alle auf einmal. Das Reading `reboot` zeigt nach etwa 15 Sekunden `ok`. Im Haus wird dabei nichts geschaltet. Braucht Firmware 0.15.0 und Modul 1.7.0.
+
 ### Selbst bauen
 
 ```bash
@@ -203,6 +205,8 @@ Wer `floors` später ergänzt oder löscht, muss auch die Zeilen in `rooms` anpa
 ### Dimmen und Ausschalten
 
 `attr Panel dim 60` macht das Display dunkler, wenn es 60 Sekunden lang niemand berührt hat, `attr Panel dim 300 0` schaltet das Licht nach 5 Minuten ganz aus. Die erste Berührung weckt es nur und schaltet nichts. Ohne das Attribut bleibt es immer hell. Braucht Firmware 0.10.0 und Modul 1.3.0.
+
+Beim [LOLIN TFT-2.4 mit D1 mini](../../hardware/lolin-tft-2.4-d1-mini.de.md) geht das erst mit einer Lötbrücke. Das Reading `dimmable` zeigt, ob sie da ist. Bei `no` lehnt FHEM das Attribut ab und nennt den Grund.
 
 ### Aussehen
 

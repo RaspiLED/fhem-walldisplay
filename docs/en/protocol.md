@@ -12,6 +12,7 @@ The display knows no rooms. It receives a **plan** (floors, rooms, elements), bu
 | `<p>/state/<room>` | home to display | states of one room |
 | `<p>/state/weather` | home to display | weather for the home page |
 | `<p>/theme` | home to display | colours of the pages, see below. Since firmware 0.14.0 |
+| `<p>/reboot` | home to display | restarts the display, see below. Since firmware 0.15.0 |
 | `<p>/alive` | home to display | sign of life, any content, every 60 seconds |
 | `<p>/command` | display to home | list of commands |
 | `<p>/info` | display to home | address, firmware version, debug state, see below |
@@ -151,13 +152,19 @@ Optional and compiled in only if the configuration allows it (`remote_test`). Al
 ```json
 {"ip":"192.0.2.10","version":"0.11.0","board":"waveshare-esp32-c6-touch-lcd-1.47","debug":true,"minutes_left":15,"theme":"light","themes":"dark,light,night,navy"}
 ```
-`theme` is the active theme, `themes` lists those in the firmware, both since firmware 0.14.0. `board` is the name of the board file, since firmware 0.11.0. FHEM uses it to pick the right file for an update. The ESP32 adds `memory_min` (least free memory since the start, bytes), `memory_block` (largest free block now), `stack_min` and `start_reason` (number of `esp_reset_reason()`, 1 = power, 3 = restart by software such as an update, 4 = crash).
+The ESP8266 adds `dimmable` since firmware 0.14.2: `false` if its backlight is not connected to a pin and always on. Then it ignores `dim`. `theme` is the active theme, `themes` lists those in the firmware, both since firmware 0.14.0. `board` is the name of the board file, since firmware 0.11.0. FHEM uses it to pick the right file for an update. The ESP32 adds `memory_min` (least free memory since the start, bytes), `memory_block` (largest free block now), `stack_min` and `start_reason` (number of `esp_reset_reason()`, 1 = power, 3 = restart by software such as an update, 4 = crash).
+
+`boot` and `uptime` come since firmware 0.15.0: an id that changes with every start, and the seconds since then.
 
 The test program reads the address from here and fetches the pictures itself. The display never sends anything to an address it was given from outside.
 
 - Every request is signed with a password (HMAC-SHA256 with a one-time value). The password is stored on the display and never travels over MQTT or the network.
 - Simulated taps, pictures and texts need the **test mode**, which ends by itself after 5 minutes and shows a red frame with "TEST". In test mode commands are only noted, nothing is switched. This also holds for real touches.
 - The home page shows the guest password and its QR code. The display itself refuses pictures and texts of it.
+
+## Restart
+
+`<p>/reboot` with the current value of `boot` from `<p>/info` as plain text, for example `b1a2b3c4d`, restarts the display, since firmware 0.15.0. Any other content restarts nothing, the display then sends `<p>/info` again. So a message that arrives late or was retained by mistake cannot restart it again and again. Afterwards `<p>/info` arrives with a new `boot` and a small `uptime`. Do not send it within 90 seconds after an update, the ESP32 would return to the old firmware.
 
 ## Self test
 
