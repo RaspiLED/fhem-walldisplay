@@ -176,7 +176,7 @@ One real key press, the command is sent as usual. Guarded switches are refused:
 ```json
 {"id":"a1b3","press":"Kitchen_Coffee","key":"toggle"}
 ```
-`key` is `up`, `toggle`, `down` (light), `toggle` (switch), `up`, `stop`, `down` (shutter), `power`, `minus`, `plus`, `mode`, `fan` (climate). The home page with the guest password is never opened by a test.
+`key` is `up`, `toggle`, `down` (light), `white1` to `white4`, `color1` to `color9` (lamps with white or colors), `toggle` (switch), `up`, `stop`, `down` (shutter), `power`, `minus`, `plus`, `mode`, `fan` (climate). The home page with the guest password is never opened by a test.
 
 ## Security
 

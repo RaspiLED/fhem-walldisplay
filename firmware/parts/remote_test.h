@@ -35,7 +35,7 @@ static lv_obj_t *guest, *mark;
 static lv_indev_t *finger;
 static httpd_handle_t server;
 static uint32_t debug_ends = 0;
-static uint32_t ends = 0, tap_until = 0;
+static uint32_t ends = 0, tap_ms = 0, tap_until = 0;   // tap_ms: waits for LVGL to look at the finger, tap_until: it is down
 static int tap_x = 0, tap_y = 0;
 
 // ---------- Main loop side ----------
@@ -47,7 +47,10 @@ static bool guest_visible() {
 
 static void read_finger(lv_indev_t *, lv_indev_data_t *d) {
   d->point.x = tap_x; d->point.y = tap_y;
-  d->state = tap_until && (int32_t) (tap_until - esphome::millis()) > 0 ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;
+  // The time runs from the first look. While a page is drawn nobody looks, and a short tap would be over before it is seen
+  if (tap_ms) { tap_until = (esphome::millis() + tap_ms) | 1; tap_ms = 0; }
+  if (tap_until && (int32_t) (tap_until - esphome::millis()) <= 0) tap_until = 0;
+  d->state = tap_until ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;
 }
 
 static void need_finger() {
@@ -55,7 +58,7 @@ static void need_finger() {
   finger = lv_indev_create();
   lv_indev_set_type(finger, LV_INDEV_TYPE_POINTER); lv_indev_set_read_cb(finger, read_finger);
 }
-static void drop_finger() { tap_until = 0; if (finger) { lv_indev_delete(finger); finger = nullptr; } }
+static void drop_finger() { tap_ms = tap_until = 0; if (finger) { lv_indev_delete(finger); finger = nullptr; } }
 
 static void start() {
   ends = (esphome::millis() + DURATION_MS) | 1;
@@ -164,7 +167,7 @@ static void handle() {
   }
   else if (p == "/tap") {
     tap_x = std::clamp(arg("x", 0), 0, rooms::width() - 1); tap_y = std::clamp(arg("y", 0), 0, rooms::height() - 1);
-    tap_until = (esphome::millis() + std::clamp(arg("ms", 100), 50, 2000)) | 1;
+    tap_ms = std::clamp(arg("ms", 100), 50, 2000);
   }
   else if (p == "/lang") {
     std::string l = arg_text("l");
@@ -277,8 +280,9 @@ static void setup(lv_obj_t *guest_tile) {
     need_finger();
     lv_area_t a; lv_obj_get_coords(o, &a);
     tap_x = std::clamp<int>((a.x1 + a.x2) / 2, 0, rooms::width() - 1); tap_y = std::clamp<int>((a.y1 + a.y2) / 2, 0, rooms::height() - 1);
-    tap_until = (esphome::millis() + ms) | 1;
+    tap_ms = ms;
   };
+  self_test::lifted = []() { return !tap_ms && !tap_until; };
 }
 #endif
 }  // namespace remote_test

@@ -15,8 +15,9 @@ struct Key { std::string name; lv_obj_t *o; bool hold; int mode = -1, nr = 0; };
 // Filled by remote_test.h. press: puts a simulated finger on the middle of a key
 static std::function<void()> begin, end;
 static std::function<void(lv_obj_t *, int)> press;
+static std::function<bool()> lifted;   // the last press is over and its command is known
 
-static std::string id, rev, keys_done, state_before, only, only_key;
+static std::string id, rev, keys_done, state_before, shown_before, only, only_key;
 static bool real = false, busy = false;
 static int e_, key_, phase, tries, turns, count;
 static uint32_t started, last, pause_ms;
@@ -119,6 +120,7 @@ static void loop() {
   last = esphome::millis(); pause_ms = 0;
   if (plan.rev != rev) { finish("plan changed"); return; }
   if (debug_left <= 0 || !mqtt_->is_connected() || (!real && !test_mode)) { finish("interrupted"); return; }
+  if (!lifted()) return;
   if (e_ >= n_elements()) { finish(); return; }
   Element &x = el(e_);
   if (is_readonly(x.type)) { report(); next_element(); return; }
@@ -144,7 +146,7 @@ static void loop() {
       report(); next_element(); return;
     }
     test_log.clear(); last_sent.clear();
-    if (real) state_before = state_of(x);
+    if (real) { state_before = state_of(x); shown_before = shown_text(e_); }
     if (keys[key_].mode >= 0) {   // these lie on the page of the lamp
       bool before = lamp.sliders; lamp.sliders = false; open_lamp(e_); lamp.mode = keys[key_].mode; show_lamp(); lamp.sliders = before;
       keys[key_].o = (lamp.mode == WHITE_MODE ? lamp.white : lamp.color)[keys[key_].nr];
@@ -163,7 +165,7 @@ static void loop() {
   keys_done += std::string(keys_done.empty() ? "" : ",") + "{\"key\":\"" + keys[key_].name + "\",\"commands\":[" + c + "]}";
   phase = 1;
   if (real) {
-    send_report("\"pressed\":" + quoted(x.device) + ",\"shown\":" + quoted(shown_text(e_)) + ",\"state\":" + state_before + ",\"keys\":[" + keys_done + "]");
+    send_report("\"pressed\":" + quoted(x.device) + ",\"shown\":" + quoted(shown_before) + ",\"state\":" + state_before + ",\"keys\":[" + keys_done + "]");
     finish(); return;
   }
   key_++;

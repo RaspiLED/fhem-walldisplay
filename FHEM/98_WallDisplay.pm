@@ -1480,7 +1480,7 @@ sub WallDisplay_Set {
     return WallDisplay_TestStart($hash, @a ? (kind => "switch", device => $a[0], key => "toggle") : (kind => "all"));
   }
   if ($cmd eq "press") {
-    return "Usage: set $name press <device> <up|down|toggle|stop|power|minus|plus|mode|fan>" if @a != 2 || $a[1] !~ /^(?:up|down|toggle|stop|power|minus|plus|mode|fan)$/;
+    return "Usage: set $name press <device> <up|down|toggle|stop|power|minus|plus|mode|fan|white1-4|color1-9>" if @a != 2 || $a[1] !~ /^(?:up|down|toggle|stop|power|minus|plus|mode|fan|white[1-4]|color[1-9])$/;
     return WallDisplay_TestStart($hash, kind => "press", device => $a[0], key => $a[1]);
   }
   return WallDisplay_OtaStart($hash, @a) if $cmd eq "ota";
