@@ -207,7 +207,7 @@ sub WallDisplay_Caps {
       ($min, $max) = map { int(10000 / $_ + 0.5) * 100 } $max, $min || 1 if $mired;
       $c{ct} = { cmd => $cmd, min => $min, max => $max, mired => $mired } if $min >= 1000 && $max <= 10000 && $min < $max;
     }
-    $c{rgb} = { cmd => $1 } if $list =~ /(?:^|\s)(\w+):colorpicker,RGB(?=\s|$)/ || $list =~ /(?:^|\s)(rgb)(?=\s|$)/;
+    $c{rgb} = { cmd => $1 } if $list =~ /(?:^|\s)(\w+):colorpicker,(?:RGB|HEX)\b/ || $list =~ /(?:^|\s)(rgb)(?=\s|$)/;
   }
   return \%c;
 }
@@ -259,6 +259,18 @@ sub WallDisplay_Whites {
   return [map { $_ < $min ? $min : $_ > $max ? $max : $_ } @$l];
 }
 
+# zigbee2mqtt reports a color as hue and saturation as well. Its templates in FHEM keep only these two
+sub WallDisplay_HueSat {
+  my ($n) = @_;
+  my ($h, $s) = map { ReadingsVal($n, $_, "") } qw(hue saturation);
+  return if $h !~ /^\d+(?:\.\d+)?\z/ || $s !~ /^\d+(?:\.\d+)?\z/ || $h > 360 || $s > 100;
+  return ($h, $s);
+}
+sub WallDisplay_FromHueSat {
+  my ($h, $s) = @_;
+  return map { my $k = $_ + $h / 60; $k -= 6 while $k >= 6; my ($m) = sort { $a <=> $b } $k, 4 - $k, 1; 255 * (1 - $s / 100 * ($m > 0 ? $m : 0)) } 5, 3, 1;
+}
+
 # State of a color lamp: (ct => kelvin) or (rgb => RRGGBB with full brightness), nothing if unknown
 sub WallDisplay_LampState {
   my ($e, $n) = @_;
@@ -266,7 +278,10 @@ sub WallDisplay_LampState {
   my ($white, $color) = ($e->{white} && $c->{ct}, $e->{color} && $c->{rgb});
   if ($white && $color) {
     my $m = ReadingsVal($n, "colormode", ReadingsVal($n, "color_mode", ""));
-    my $later = ReadingsTimestamp($n, $c->{ct}{cmd}, "") ge ReadingsTimestamp($n, $c->{rgb}{cmd}, ReadingsTimestamp($n, "rgb", ""));
+    # Without the reading color_mode: a white is pale or a soft orange, everything else is a color
+    my ($h, $s) = WallDisplay_HueSat($n);
+    my $pale = defined($h) && ReadingsVal($n, $c->{rgb}{cmd}, ReadingsVal($n, "rgb", "")) eq "" ? $s <= 20 || ($h >= 20 && $h <= 50 && $s <= 92) : undef;
+    my $later = $pale // ReadingsTimestamp($n, $c->{ct}{cmd}, "") ge ReadingsTimestamp($n, $c->{rgb}{cmd}, ReadingsTimestamp($n, "rgb", ""));
     if ($m ne "" ? $m =~ /^(?:ct|color_temp)$/ : $later) { $color = undef; } else { $white = undef; }
   }
   if ($white) {
@@ -277,8 +292,9 @@ sub WallDisplay_LampState {
     return (ct => $v) if $v >= 1000 && $v <= 10000;
   } elsif ($color) {
     my $v = ReadingsVal($n, $color->{cmd}, ReadingsVal($n, "rgb", ""));
-    return if $v !~ /^#?([0-9A-Fa-f]{2})([0-9A-Fa-f]{2})([0-9A-Fa-f]{2})\b/;
-    my @v = map { hex($_) } $1, $2, $3;
+    my @v = $v =~ /^#?([0-9A-Fa-f]{2})([0-9A-Fa-f]{2})([0-9A-Fa-f]{2})\b/ ? map { hex($_) } $1, $2, $3 : ();
+    if (!@v) { my @hs = WallDisplay_HueSat($n); @v = WallDisplay_FromHueSat(@hs) if @hs; }
+    return if !@v;
     my ($top) = sort { $b <=> $a } @v;
     return (rgb => sprintf("%02X%02X%02X", map { int($_ * 255 / $top + 0.5) } @v)) if $top;
   }
@@ -1607,7 +1623,7 @@ attr MyLamp displayName Ceiling</pre>
         <li>before="cancel x quiet|set y off": FHEM commands before every command.</li>
         <li>min, max, step, modes, fans: limits of an air conditioner.</li>
         <li>white=2700-5000: range of the white tone in kelvin, 0 = not offered. color=0: no colors. colors=FF0000,2700K: own keys for this lamp.
-            Default: recognised for hue, zigbee and devices with colorpicker,CT or colorpicker,RGB in setList.</li>
+            Default: recognised for hue, zigbee and devices with colorpicker,CT, colorpicker,RGB or colorpicker,HEX in setList.</li>
       </ul></li>
     <li><a id="WallDisplay-attr-displayMonitor"></a>displayMonitor: shows the device on the read-only page: <code>contact</code>, <code>motion</code>, <code>power</code> or <code>gate</code>, then options
       name="Haust&uuml;r|Front door", reading, timeReading, maxAge (seconds until grey), order, field, for gates closed and open (readings of the end switches).</li>
@@ -1735,7 +1751,7 @@ attr MyLamp displayName Decke</pre>
         <li>before="cancel x quiet|set y off": FHEM-Befehle vor jedem Befehl.</li>
         <li>min, max, step, modes, fans: Grenzen einer Klimaanlage.</li>
         <li>white=2700-5000: Bereich des Wei&szlig;tons in Kelvin, 0 = nicht anbieten. color=0: keine Farben. colors=FF0000,2700K: eigene Tasten f&uuml;r diese Lampe.
-            Vorgabe: erkannt bei hue, zigbee und Ger&auml;ten mit colorpicker,CT oder colorpicker,RGB im setList.</li>
+            Vorgabe: erkannt bei hue, zigbee und Ger&auml;ten mit colorpicker,CT, colorpicker,RGB oder colorpicker,HEX im setList.</li>
       </ul></li>
     <li><a id="WallDisplay-attr-displayMonitor"></a>displayMonitor: Zeigt das Ger&auml;t auf der reinen Anzeigeseite: <code>contact</code>, <code>motion</code>, <code>power</code> oder <code>gate</code>, danach Optionen
       name="Haust&uuml;r|Front door", reading, timeReading, maxAge (Sekunden, bis der Wert grau wird), order, field, bei Toren closed und open (Readings der Endschalter).</li>
