@@ -57,7 +57,14 @@ static int32_t parse_color(const char *s) {   // -1 = not a color
   for (int i = 0; i < 6; i++) if (!isxdigit((unsigned char) s[i])) return -1;
   return s[6] ? -1 : (int32_t) strtol(s, nullptr, 16);
 }
+// The state is always the color at full brightness, a key may be darker, e.g. 00C800
+static uint32_t brightest(uint32_t c) {
+  int top = std::max({c >> 16 & 255, c >> 8 & 255, c & 255});
+  auto part = [&](int i) { return (uint32_t) ((c >> i & 255) * 255 + top / 2) / top << i; };
+  return top ? part(16) | part(8) | part(0) : 0;
+}
 static bool same_color(uint32_t a, uint32_t b) {
+  a = brightest(a); b = brightest(b);
   for (int i = 16; i >= 0; i -= 8) if (std::abs((int) (a >> i & 255) - (int) (b >> i & 255)) > 12) return false;
   return true;
 }
