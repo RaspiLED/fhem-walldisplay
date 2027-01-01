@@ -1511,7 +1511,11 @@ sub WallDisplay_Get {
   <a id="WallDisplay-define"></a>
   <b>Define</b>
   <ul><code>define &lt;name&gt; WallDisplay &lt;MQTT2_DEVICE&gt; [&lt;topic prefix&gt;]</code><br>
-  The MQTT2_DEVICE belongs to the display and has the readings hello, command, status, test_report and info_*. Example:
+  Every display has two devices in FHEM:
+  <ul><li>The <b>MQTT2_DEVICE</b> is the postman. It uses the MQTT server FHEM already has, receives what the display reports and sends it the messages. It knows no rooms and switches nothing.
+        It needs the readings hello, command, status, test_report and info_*.</li>
+    <li><b>WallDisplay</b> is the brain. It builds the plan from rooms and devices, sends states, checks every key press and switches the devices. All settings and commands are here, for daily use this device is enough.</li></ul>
+  So the module needs no MQTT connection of its own, and the raw messages can be seen separately when looking for a fault. Example:
   <pre>
 define Display_MQTT MQTT2_DEVICE wall_display
 attr Display_MQTT readingList wall-display/command:.* command\
@@ -1635,7 +1639,11 @@ attr MyLamp displayName Ceiling</pre>
   <a id="WallDisplay-define"></a>
   <b>Define</b>
   <ul><code>define &lt;Name&gt; WallDisplay &lt;MQTT2_DEVICE&gt; [&lt;Topic-Pr&auml;fix&gt;]</code><br>
-  Das MQTT2_DEVICE geh&ouml;rt zum Display und hat die Readings hello, command, status, test_report und info_*. Beispiel:
+  Zu jedem Display geh&ouml;ren zwei Ger&auml;te in FHEM:
+  <ul><li>Das <b>MQTT2_DEVICE</b> ist der Brieftr&auml;ger. Es nutzt den MQTT-Server, den FHEM schon hat, empf&auml;ngt die Meldungen des Displays und schickt ihm die Nachrichten. Es kennt keine R&auml;ume und schaltet nichts.
+        Es braucht die Readings hello, command, status, test_report und info_*.</li>
+    <li><b>WallDisplay</b> ist das Gehirn. Es baut aus R&auml;umen und Ger&auml;ten den Plan, sendet Zust&auml;nde, pr&uuml;ft jeden Tastendruck und schaltet die Ger&auml;te. Hier sind alle Einstellungen und Befehle, im Alltag reicht dieses Ger&auml;t.</li></ul>
+  So braucht das Modul keine eigene MQTT-Verbindung, und bei der Fehlersuche sieht man die rohen Nachrichten getrennt. Beispiel:
   <pre>
 define Display_MQTT MQTT2_DEVICE wall_display
 attr Display_MQTT readingList wall-display/command:.* command\

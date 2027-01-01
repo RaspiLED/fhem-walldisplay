@@ -27,7 +27,9 @@ set allowed_MQTT basicAuth wall_display <password>
 ```
 If you use MQTT without a password, leave out the two lines with `allowed_MQTT` and leave user and password empty on the display. But then everybody in the network can listen and switch.
 
-Create the device for the connection and the display. The name after `MQTT2_DEVICE` is the `mqtt_client_id` of the firmware:
+Every display has two devices: the `MQTT2_DEVICE` is the postman and only carries messages over the MQTT server you already have. `WallDisplay` is the brain: it knows rooms and devices, checks every key press and switches. For daily use the `WallDisplay` device is enough.
+
+Create both. The name after `MQTT2_DEVICE` is the `mqtt_client_id` of the firmware:
 ```
 define Display_MQTT MQTT2_DEVICE wall_display
 attr Display_MQTT readingList wall-display/command:.* command\
