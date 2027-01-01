@@ -411,7 +411,7 @@ static void page(Pass &p) {
 
 // ---------- Touch ----------
 static Finger down_at; static bool down = false, held = false;
-static uint32_t down_since = 0, last_touch = 0; static bool dimmed = false, only_wakes = false;
+static uint32_t down_since = 0, held_for = 0, last_touch = 0; static bool dimmed = false, only_wakes = false;
 
 static bool lamp_ready() { return shown.e >= 0 && (plan.elements[shown.e].on == 0 || plan.elements[shown.e].on == 1); }   // unknown or offline: switch nothing
 static void open_lamp(int e) {
@@ -503,6 +503,10 @@ static void act(Action a, int n, bool hold) {
   c.unsent = true; c.since = esphome::millis();
 }
 
+// Only these keys do something else on a long press, all others work when they are let go, no matter how long it took
+static bool has_hold(Action a, int n) {
+  return a == A_COLOR || a == A_WHITE || (a == A_WIDE && n < (int) plan.elements.size() && plan.elements[n].type == GUARDED);
+}
 static void press(bool hold) {
   Pass p{nullptr, &down_at}; page(p);
   act(p.action, p.arg, hold);
@@ -515,7 +519,7 @@ static void touched(int x, int y) {
     if (shown.sliding >= 0) { slide(x); if (last_touch - drawn >= 120) { drawn = last_touch; dirty = true; } }
     return;
   }
-  down = true; held = false; down_at = {x, y}; down_since = last_touch;
+  down = true; held = false; held_for = 0; down_at = {x, y}; down_since = last_touch;
   only_wakes = dimmed;   // the first touch on a dark display switches nothing
   if (dimmed) { dimmed = false; backlight(-1); }
   else {
@@ -740,8 +744,14 @@ static void disconnected() {
 static void loop() {
   uint32_t now = esphome::millis();
   if (shown.until && (int32_t) (now - shown.until) >= 0) { shown.until = 0; follow_lamp(); dirty = true; }   // the lamp did not follow
-  if (down && !held && !only_wakes && shown.sliding < 0 && now - down_since >= HOLD_MS) { held = true; press(true); }
-  if (down && shown.sliding < 0 && now - down_since >= 10000) { down_since = now; if (calibrate) calibrate(); }
+  // While the page is drawn nobody looks at the finger. Such a gap counts little, otherwise a short tap would become a long press
+  static uint32_t before = 0;
+  uint32_t step = std::min<uint32_t>(now - before, 60); before = now;
+  if (down && !held && !only_wakes && shown.sliding < 0 && (held_for += step) >= HOLD_MS) {
+    Pass p{nullptr, &down_at}; page(p);
+    if (has_hold(p.action, p.arg)) { held = true; press(true); } else held_for = 0;
+  }
+  if (down && shown.sliding < 0 && now - down_since >= 10000) { down = false; if (calibrate) calibrate(); }   // the touch setup gets the release
   for (auto &x : plan.elements) {
     if (x.climate < 0) continue;
     Climate &c = plan.climates[x.climate];
