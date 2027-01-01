@@ -273,7 +273,7 @@ static void loop() {
     else if (now > GIVE_UP_MS) { ESP_LOGW(LOG, "Wi-Fi not reached, back to setup"); enter(); }
     return;
   }
-  if (ready && !drawn) { drawn = true; lv_obj_delete(screen); draw(); }
+  if (ready && !drawn) { drawn = true; rooms::forget(screen); lv_obj_delete(screen); draw(); }
   if (restart_at) {
     static bool shown = false;
     if (!shown && ready) { shown = true; lv_label_set_text(hint, "OK ..."); }

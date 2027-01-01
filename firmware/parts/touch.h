@@ -47,7 +47,7 @@ static void ask(int n) {
   lv_obj_set_pos(cross, (n == 1 ? width() - 1 - EDGE : EDGE) - 20, (n == 2 ? height() - 1 - EDGE : EDGE) - 20);
   lv_label_set_text_fmt(hint, "Touch einrichten\nKreuz antippen\n\nTouch setup\nTap the cross\n\n%d / 3", n + 1);
 }
-static void close() { lv_obj_delete(page); page = nullptr; step = -1; }
+static void close() { rooms::forget(page); lv_obj_delete(page); page = nullptr; step = -1; }
 
 static void start(esphome::touchscreen::Touchscreen *t, const Result &board, bool again) {
   screen_ = t;

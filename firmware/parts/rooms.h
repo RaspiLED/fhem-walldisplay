@@ -159,7 +159,7 @@ static void visible(lv_obj_t *o, bool yes) {
   if (yes) lv_obj_remove_flag(o, LV_OBJ_FLAG_HIDDEN); else lv_obj_add_flag(o, LV_OBJ_FLAG_HIDDEN);
 }
 static void set_text(lv_obj_t *o, const std::string &t) { lv_label_set_text(o, t.c_str()); }
-// Colours by role. What was coloured is remembered, so another theme recolours everything at once. These objects are never deleted
+// Colours by role. What was coloured is remembered, so another theme recolours everything at once
 using themes::Role;
 enum Part : uint8_t { INK, PAPER, FRAME };
 struct Painted { lv_obj_t *o; Role role; Part part; };
@@ -176,6 +176,11 @@ static void paint_role(lv_obj_t *o, Role role, Part part) {
 }
 static void unpaint(lv_obj_t *o, Part part) {   // has a colour of its own from now on
   painted.erase(std::remove_if(painted.begin(), painted.end(), [&](const Painted &p) { return p.o == o && p.part == part; }), painted.end());
+}
+// Needed before an object is deleted, otherwise the next theme would colour memory that belongs to something else
+static void forget(lv_obj_t *o) {
+  painted.erase(std::remove_if(painted.begin(), painted.end(), [&](const Painted &p) { return p.o == o; }), painted.end());
+  for (uint32_t i = 0; i < lv_obj_get_child_count(o); i++) forget(lv_obj_get_child(o, i));
 }
 static void set_color(lv_obj_t *o, Role r) { paint_role(o, r, INK); }
 static void set_bg(lv_obj_t *o, Role r) { paint_role(o, r, PAPER); }

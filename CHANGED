@@ -1,3 +1,4 @@
+2027-01-01 firmware 0.14.0: changing the theme after a self test no longer restarts the display
 2027-01-01 firmware 0.14.0: ESP32-C6: a large plan with new content no longer runs out of memory (the picture buffer was too large), info tells free memory and the reason of the last start
 2027-01-01 firmware 0.14.0: ESP8266: keys also work when they are pressed longer than 0.6 seconds, touch works again after its setup was repeated
 2027-01-01 firmware 0.14.0, 98_WallDisplay.pm 1.6.0: themes dark, light, night and navy, attribute theme chooses one, themeColors changes single colours, own themes when building

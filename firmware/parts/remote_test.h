@@ -75,7 +75,7 @@ static void start() {
 static void stop() {
   if (!rooms::test_mode) return;
   drop_finger(); ends = 0;
-  if (mark) { lv_obj_delete(mark); mark = nullptr; }
+  if (mark) { rooms::forget(mark); lv_obj_delete(mark); mark = nullptr; }
   rooms::end_test();   // drops collected climate values before commands are sent again
   ESP_LOGW(LOG, "Test mode off");
 }
