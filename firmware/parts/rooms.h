@@ -5,11 +5,14 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <deque>
 #include <functional>
 #include <string>
 #include <vector>
 #include "esphome/core/defines.h"
 #ifdef USE_ESP32
+#include <esp_heap_caps.h>
+#include <esp_system.h>
 #include <nvs.h>
 #endif
 #include "esphome/core/hal.h"
@@ -64,7 +67,7 @@ struct Room { std::string id; Name name; int floor; std::string raw; bool here; 
 struct Plan {
   std::string rev, raw; int start = 0, monitor = -1, lang = DE, dim_after = 0, dim_to = 0;   // dim: seconds without a touch (0 = never), percent
   std::vector<uint32_t> colors; bool sliders = false;   // keys of the color lamps, and whether their page starts with sliders
-  std::vector<Floor> floors; std::vector<Room> rooms; std::vector<Element> elements;
+  std::vector<Floor> floors; std::vector<Room> rooms; std::deque<Element> elements;   // no large block: it has to grow beside the old plan
 };
 static Plan plan, incoming;
 static uint32_t incoming_since = 0; static int attempts = 0;
@@ -932,8 +935,8 @@ static void load() {
     t.resize(n);
     if (nvs_get_blob(h, "plan", &t[0], &n) != ESP_OK) t.clear();
   }
-  char look[1001]; size_t m = sizeof(look);
-  if (nvs_get_str(h, "theme", look, &m) == ESP_OK) set_theme(look, false);
+  std::string look(1001, 0); size_t m = look.size();   // not on the stack, activate() needs it below
+  if (nvs_get_str(h, "theme", &look[0], &m) == ESP_OK) set_theme(look.c_str(), false);
   nvs_close(h);
   size_t a = 0; int row = -1; Plan p;
   while (a < t.size()) {
@@ -975,7 +978,7 @@ static void on_room_plan(const std::string &id, const std::string &t) {
     if (!complete(incoming)) return;
     incoming_since = 0; attempts = 0;
     std::stable_sort(incoming.elements.begin(), incoming.elements.end(), [](const Element &a, const Element &b) { return a.room < b.room; });
-    activate(incoming); save(); drop_raw(); request("state");
+    activate(incoming); save(); drop_raw(); info_due = true; request("state");
     return;
   }
 }
@@ -1096,6 +1099,16 @@ static void check_dim() {
 }
 
 // Once per second. weekday 0 = Sunday, ts = 0 while the clock is not set.
+// Least free memory and stack since the start and the reason of the start, to find the cause of a restart from home
+static std::string health() {
+#ifdef USE_ESP32
+  return ",\"memory_min\":" + std::to_string(heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT)) +
+         ",\"memory_block\":" + std::to_string(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT)) +
+         ",\"stack_min\":" + std::to_string(uxTaskGetStackHighWaterMark(nullptr)) + ",\"start_reason\":" + std::to_string((int) esp_reset_reason());
+#else
+  return "";
+#endif
+}
 static void tick(int64_t ts, int hour, int minute, int weekday, int day, int month, bool wifi, const std::string &ip, int rssi) {
   now_ts = ts;
   check_dim();
@@ -1118,7 +1131,7 @@ static void tick(int64_t ts, int hour, int minute, int weekday, int day, int mon
     info_due = false;
     mqtt_->publish(prefix + "/info", "{\"ip\":\"" + ip + "\",\"version\":\"" + FIRMWARE + "\",\"board\":\"" + board + "\",\"debug\":" + (debug_left > 0 ? "true" : "false") +
                    ",\"minutes_left\":" + std::to_string((debug_left + 59) / 60) +
-                   ",\"theme\":\"" + themes::now.name + "\",\"themes\":\"" + themes::names() + "\"}");
+                   ",\"theme\":\"" + themes::now.name + "\",\"themes\":\"" + themes::names() + "\"" + health() + "}");
   }
   if (++count % 30 == 0) { for (auto &s : watch.slot) paint(s); paint_house(); }   // values turn grey with age
   if (incoming_since && now - incoming_since >= 15000) {

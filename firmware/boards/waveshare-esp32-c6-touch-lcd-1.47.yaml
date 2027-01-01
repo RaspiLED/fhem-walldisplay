@@ -112,3 +112,6 @@ display:
       - [0xDE, 0x02]
       - [0xE5, 0x00, 0x02, 0x00]
       - [0xDE, 0x00]
+
+lvgl:
+  buffer_size: 12%   # no PSRAM. Without this LVGL takes 110 KB and a new plan does not fit beside the old one
