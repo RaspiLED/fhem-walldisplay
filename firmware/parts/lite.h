@@ -26,7 +26,7 @@ using esphome::display::Display;
 using esphome::display::TextAlign;
 
 static const char *const LOG = "lite";
-static const char *const FIRMWARE = "0.14.1";   // the same as in rooms.h
+static const char *const FIRMWARE = "0.14.2";   // the same as in rooms.h
 static const char *board = "";
 static const int VERSION = 3, MAX_FLOORS = 10, MAX_ROOMS = 24, MAX_PER_ROOM = 16, MAX_ELEMENTS = 128, MAX_BYTES = 2048, MIN_BLOCK = 2500;
 static const uint32_t PENDING_MS = 30000, COLLECT_MS = 1200, ALIVE_MS = 150000, HOLD_MS = 600;
@@ -96,6 +96,7 @@ static std::function<bool(const std::string &, const std::string &)> publish;   
 static std::function<bool()> mqtt_connected;
 static std::function<void(int)> backlight;   // percent, -1 = as before
 static std::function<uint32_t()> memory = []() { return 1000000u; };   // largest free block
+static bool can_dim = true;   // false: the backlight is not connected to a pin and always on
 static std::function<void()> calibrate;      // sets up the touch again
 
 static bool is_shutter(int t) { return t == SHUTTER || t == SHUTTER_EST; }
@@ -771,11 +772,12 @@ static void tick(int64_t ts, int hour, int minute, int weekday, int day, int mon
   if (++count % 5 == 0 && tab == STATUS) dirty = true;
   now_ts = ts; now_hour = hour; now_minute = minute; now_weekday = weekday; now_day = day; now_month = month; wifi_ok = wifi; ip = address; rssi = signal;
   uint32_t now = esphome::millis();
-  if (!plan.dim_after && dimmed) { dimmed = false; backlight(-1); }
-  if (plan.dim_after && !dimmed && !down && now - last_touch >= (uint32_t) plan.dim_after * 1000) { dimmed = true; backlight(plan.dim_to); }
+  bool dims = plan.dim_after && can_dim;   // a display that stays bright must not use up a touch to wake up
+  if (!dims && dimmed) { dimmed = false; backlight(-1); }
+  if (dims && !dimmed && !down && now - last_touch >= (uint32_t) plan.dim_after * 1000) { dimmed = true; backlight(plan.dim_to); }
   if (info_due && !ip.empty() && mqtt_connected()) {
     info_due = false;
-    publish(prefix + "/info", "{\"ip\":\"" + ip + "\",\"version\":\"" + FIRMWARE + "\",\"board\":\"" + board + "\",\"debug\":false,\"minutes_left\":0,\"theme\":\"" + themes::now.name + "\",\"themes\":\"" + themes::names() + "\"}");
+    publish(prefix + "/info", "{\"ip\":\"" + ip + "\",\"version\":\"" + FIRMWARE + "\",\"board\":\"" + board + "\",\"dimmable\":" + (can_dim ? "true" : "false") + ",\"debug\":false,\"minutes_left\":0,\"theme\":\"" + themes::now.name + "\",\"themes\":\"" + themes::names() + "\"}");
   }
   if (incoming_since && now - incoming_since >= 15000) {
     if (++attempts > 3) { drop_plan("incomplete"); return; }

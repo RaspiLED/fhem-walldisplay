@@ -151,7 +151,7 @@ Optional and compiled in only if the configuration allows it (`remote_test`). Al
 ```json
 {"ip":"192.0.2.10","version":"0.11.0","board":"waveshare-esp32-c6-touch-lcd-1.47","debug":true,"minutes_left":15,"theme":"light","themes":"dark,light,night,navy"}
 ```
-`theme` is the active theme, `themes` lists those in the firmware, both since firmware 0.14.0. `board` is the name of the board file, since firmware 0.11.0. FHEM uses it to pick the right file for an update. The ESP32 adds `memory_min` (least free memory since the start, bytes), `memory_block` (largest free block now), `stack_min` and `start_reason` (number of `esp_reset_reason()`, 1 = power, 3 = restart by software such as an update, 4 = crash).
+The ESP8266 adds `dimmable` since firmware 0.14.2: `false` if its backlight is not connected to a pin and always on. Then it ignores `dim`. `theme` is the active theme, `themes` lists those in the firmware, both since firmware 0.14.0. `board` is the name of the board file, since firmware 0.11.0. FHEM uses it to pick the right file for an update. The ESP32 adds `memory_min` (least free memory since the start, bytes), `memory_block` (largest free block now), `stack_min` and `start_reason` (number of `esp_reset_reason()`, 1 = power, 3 = restart by software such as an update, 4 = crash).
 
 The test program reads the address from here and fetches the pictures itself. The display never sends anything to an address it was given from outside.
 

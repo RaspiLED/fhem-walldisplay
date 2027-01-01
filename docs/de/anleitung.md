@@ -204,6 +204,8 @@ Wer `floors` später ergänzt oder löscht, muss auch die Zeilen in `rooms` anpa
 
 `attr Panel dim 60` macht das Display dunkler, wenn es 60 Sekunden lang niemand berührt hat, `attr Panel dim 300 0` schaltet das Licht nach 5 Minuten ganz aus. Die erste Berührung weckt es nur und schaltet nichts. Ohne das Attribut bleibt es immer hell. Braucht Firmware 0.10.0 und Modul 1.3.0.
 
+Beim [LOLIN TFT-2.4 mit D1 mini](../../hardware/lolin-tft-2.4-d1-mini.de.md) geht das erst mit einer Lötbrücke. Das Reading `dimmable` zeigt, ob sie da ist. Bei `no` lehnt FHEM das Attribut ab und nennt den Grund.
+
 ### Aussehen
 
 `attr Panel theme light` wählt das Aussehen: `dark` (Vorgabe), `light` für helle Räume, `night` warm und dunkel fürs Schlafzimmer, `navy` weiß auf dunkelblau. Jedes Display hat sein eigenes Attribut. Das Display wechselt sofort, ohne Neustart.

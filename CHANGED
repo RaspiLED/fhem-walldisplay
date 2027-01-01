@@ -1,3 +1,4 @@
+2027-01-01 firmware 0.14.2, 98_WallDisplay.pm 1.6.1: ESP8266 finds out whether its backlight can be dimmed (LOLIN TFT-2.4: solder bridge), reading dimmable, attribute dim is refused if not, the first touch then works at once
 2027-01-01 firmware 0.14.1: with guest Wi-Fi the house at a glance has a page of its own, next to the home page
 2027-01-01 firmware 0.14.0: sliders of lamps react to a tap anywhere in their row and go in steps, a display with only one room shows it without the list of rooms, AXS5106L touch: a single missed reading no longer ends a touch
 2027-01-01 firmware 0.14.0, 98_WallDisplay.pm 1.6.0: self test and set press also reach the keys of color lamps on large or slow displays

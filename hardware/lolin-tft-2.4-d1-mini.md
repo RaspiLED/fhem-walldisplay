@@ -39,6 +39,12 @@ Home page with clock, weather and the house at a glance, floors and rooms, light
 - Rooms and devices are not stored, after a restart they come from FHEM again.
 - Dimming (attribute `dim`) only works if TFT_LED is connected to D1 on the back of the display. Otherwise the light stays on.
 
+**Make dimming possible**
+
+Connect the solder pad TFT_LED on the back of the display to D1, only to D1, and restart the display. The firmware checks at every start whether the bridge is there and tells FHEM. The reading `dimmable` of the panel then is `yes`, and `attr Panel dim 60` is accepted.
+
+Without the bridge it is `no`: FHEM refuses `dim`, and the display ignores it. This needs firmware 0.14.2 and module 1.6.1. With older firmware do not set `dim` without the bridge: the light stays on, but the first touch after the pause does nothing, because it is only meant to wake the display.
+
 **Install and set up**
 
 1. Download `walldisplay-…-lolin-tft-2.4-d1-mini-factory.bin` from the [releases](https://github.com/RaspiLED/fhem-walldisplay/releases/latest) and install it:

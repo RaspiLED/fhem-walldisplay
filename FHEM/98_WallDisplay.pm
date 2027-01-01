@@ -27,7 +27,7 @@ use HttpUtils;
 
 our (%defs, %attr, %modules, $init_done, $unicodeEncoding, $readingFnAttributes);
 
-my $WallDisplay_Version  = "1.6.0";
+my $WallDisplay_Version  = "1.6.1";
 my $WallDisplay_Protocol = 3;
 my $WallDisplay_MaxBytes = 2048;
 my $WallDisplay_Repo     = "RaspiLED/fhem-walldisplay";   # the only source of set ota
@@ -94,6 +94,13 @@ sub WallDisplay_Delete {
   return;
 }
 
+# The message if the display says that its backlight cannot be changed, otherwise undef
+sub WallDisplay_NoDim {
+  my ($hash) = @_;
+  return undef if ReadingsVal($hash->{TRANSPORT} // "", "info_dimmable", "") !~ /^(?:false|0)$/;
+  return "dim: the backlight of this display is not connected and always on. LOLIN TFT-2.4: solder TFT_LED to D1 on the back, then restart the display";
+}
+
 sub WallDisplay_Rename {
   my ($new, $old) = @_;
   my (undef, $pw) = getKeyValue("WallDisplay_ota_$old");
@@ -113,6 +120,7 @@ sub WallDisplay_Attr {
       return $err if $err;
     } elsif ($a eq "dim") {
       return "dim: <seconds 5-86400, 0 = never> [<percent 0-100>]" if !(() = WallDisplay_Dim($v));   # counts the values, 0 percent is fine
+      return WallDisplay_NoDim($hash) if $init_done && (WallDisplay_Dim($v))[0];
     } elsif ($a eq "colors") {
       my (undef, $err) = WallDisplay_Colors($v);
       return "colors: $err" if $err;
@@ -538,6 +546,7 @@ sub WallDisplay_Build {
   my %floor = map { $_->{id} => 1 } @$floors;
   push @p, map { "rooms: floor $_->{floor} of $_->{id} is missing in floors" } grep { !$flat && !$floor{$_->{floor}} } @$rooms;
   push @p, "rooms without floors need firmware 0.10.0 on the display" if $flat && @$rooms && WallDisplay_Older(ReadingsVal($hash->{TRANSPORT}, "info_version", ""), 0, 10);
+  push @p, grep { $_ } WallDisplay_NoDim($hash) if (WallDisplay_Dim(AttrVal($name, "dim", "0")))[0];
   if (AttrVal($name, "theme", "") ne "" || AttrVal($name, "themeColors", "") ne "") {
     my $theme = AttrVal($name, "theme", "dark");
     my @has   = split(/,/, ReadingsVal($hash->{TRANSPORT}, "info_themes", ""));
@@ -920,10 +929,14 @@ sub WallDisplay_State {
   WallDisplay_Later($hash) if $init_done && ReadingsVal($name, "firmware", "?") ne ReadingsVal($io, "info_version", "?");   # get check looks at it
   my $themes = ReadingsVal($io, "info_themes", "");
   WallDisplay_Later($hash) if $init_done && $themes ne ReadingsVal($name, "themes", "");
+  my $dims = ReadingsVal($io, "info_dimmable", "");
+  $dims = $dims eq "" ? "" : $dims =~ /^(?:true|1)$/ ? "yes" : "no";
+  WallDisplay_Later($hash) if $init_done && $dims ne ReadingsVal($name, "dimmable", "");
   readingsBeginUpdate($hash);
   readingsBulkUpdateIfChanged($hash, "ip", ReadingsVal($io, "info_ip", "?"));
   readingsBulkUpdateIfChanged($hash, "firmware", ReadingsVal($io, "info_version", "?"));
   readingsBulkUpdateIfChanged($hash, "themes", $themes) if $themes ne "" || ReadingsVal($name, "themes", "") ne "";
+  readingsBulkUpdateIfChanged($hash, "dimmable", $dims) if $dims ne "" || ReadingsVal($name, "dimmable", "") ne "";
   readingsBulkUpdateIfChanged($hash, "debug", $debug);
   readingsBulkUpdateIfChanged($hash, "debugMinutesLeft", $debug eq "on" ? ReadingsVal($io, "info_minutes_left", 0) : 0);
   readingsBulkUpdateIfChanged($hash, "state", $s);
@@ -1616,7 +1629,8 @@ attr MyLamp displayName Ceiling</pre>
         Rooms without floors need firmware 0.10.0.</li>
     <li><a id="WallDisplay-attr-language"></a>language de|en<br>Language of the display.</li>
     <li><a id="WallDisplay-attr-dim"></a>dim &lt;seconds&gt; [&lt;percent&gt;]<br>Darkens the display when nobody has touched it for this time, to 10 percent if nothing else is given. <code>dim 60</code> dims after a minute,
-        <code>dim 300 0</code> switches the light off after 5 minutes. The first touch only wakes the display and switches nothing. Default: always bright. Needs firmware 0.10.0.</li>
+        <code>dim 300 0</code> switches the light off after 5 minutes. The first touch only wakes the display and switches nothing. Default: always bright. Needs firmware 0.10.0.<br>
+        If the reading dimmable is no, the backlight is not connected, and the attribute is refused (LOLIN TFT-2.4 with a D1 mini: solder TFT_LED to D1).</li>
     <li><a id="WallDisplay-attr-colors"></a>colors &lt;list&gt;<br>Keys on the page of lamps with white tone or colors: up to 9 colors as RRGGBB and up to 4 whites in kelvin, separated by spaces,
         e.g. <code>FF0000 FF7000 0028FF 2700K 4000K</code>. Default: nine common colors, whites spread over the range of the lamp. A long press on a key on the display saves the color
         shown there in this attribute, also for other displays with the same list. "Save config" keeps it after a restart. Needs firmware 0.13.0.</li>
@@ -1658,6 +1672,7 @@ attr MyLamp displayName Ceiling</pre>
     <li>problems: everything <code>get check</code> complains about, or none</li>
     <li>rooms, elements, rev: size and checksum of the plan</li>
     <li>firmware, ip: reported by the display</li>
+    <li>dimmable: no if the backlight of the display is not connected and always on. Only the ESP8266 reports it, since firmware 0.14.2</li>
     <li>lastCommand, lastResult: last command of the display and whether it was accepted</li>
     <li>selfTest, selfTestInfo, selfTestErrors: result of the last self test</li>
     <li>debug, debugMinutesLeft: remote access for tests</li>
@@ -1744,7 +1759,8 @@ attr MyLamp displayName Decke</pre>
         R&auml;ume ohne Etagen brauchen Firmware 0.10.0.</li>
     <li><a id="WallDisplay-attr-language"></a>language de|en<br>Sprache des Displays.</li>
     <li><a id="WallDisplay-attr-dim"></a>dim &lt;Sekunden&gt; [&lt;Prozent&gt;]<br>Macht das Display dunkler, wenn es so lange niemand ber&uuml;hrt hat, ohne weitere Angabe auf 10 Prozent. <code>dim 60</code> dimmt nach einer Minute,
-        <code>dim 300 0</code> schaltet das Licht nach 5 Minuten aus. Die erste Ber&uuml;hrung weckt das Display nur und schaltet nichts. Vorgabe: immer hell. Braucht Firmware 0.10.0.</li>
+        <code>dim 300 0</code> schaltet das Licht nach 5 Minuten aus. Die erste Ber&uuml;hrung weckt das Display nur und schaltet nichts. Vorgabe: immer hell. Braucht Firmware 0.10.0.<br>
+        Steht das Reading dimmable auf no, ist die Beleuchtung nicht angeschlossen, und das Attribut wird abgelehnt (LOLIN TFT-2.4 mit D1 mini: TFT_LED mit D1 verl&ouml;ten).</li>
     <li><a id="WallDisplay-attr-colors"></a>colors &lt;Liste&gt;<br>Tasten auf der Seite von Lampen mit Wei&szlig;ton oder Farbe: bis zu 9 Farben als RRGGBB und bis zu 4 Wei&szlig;t&ouml;ne in Kelvin, mit Leerzeichen getrennt,
         z.B. <code>FF0000 FF7000 0028FF 2700K 4000K</code>. Vorgabe: neun g&auml;ngige Farben, Wei&szlig;t&ouml;ne &uuml;ber den Bereich der Lampe verteilt. Ein langer Druck auf eine Taste am Display speichert
         die gerade leuchtende Farbe in diesem Attribut, auch bei anderen Displays mit derselben Liste. Mit "Save config" bleibt sie nach einem Neustart erhalten. Braucht Firmware 0.13.0.</li>
@@ -1786,6 +1802,7 @@ attr MyLamp displayName Decke</pre>
     <li>problems: alles, was <code>get check</code> bem&auml;ngelt, sonst none</li>
     <li>rooms, elements, rev: Gr&ouml;&szlig;e und Pr&uuml;fsumme des Plans</li>
     <li>firmware, ip: vom Display gemeldet</li>
+    <li>dimmable: no, wenn die Beleuchtung des Displays nicht angeschlossen und immer an ist. Meldet nur der ESP8266, seit Firmware 0.14.2</li>
     <li>lastCommand, lastResult: letzter Befehl vom Display und ob er angenommen wurde</li>
     <li>selfTest, selfTestInfo, selfTestErrors: Ergebnis des letzten Selbsttests</li>
     <li>debug, debugMinutesLeft: Testzugang des Displays</li>
