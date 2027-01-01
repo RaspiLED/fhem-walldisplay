@@ -12,6 +12,7 @@ The display knows no rooms. It receives a **plan** (floors, rooms, elements), bu
 | `<p>/state/<room>` | home to display | states of one room |
 | `<p>/state/weather` | home to display | weather for the home page |
 | `<p>/theme` | home to display | colours of the pages, see below. Since firmware 0.14.0 |
+| `<p>/reboot` | home to display | restarts the display, see below. Since firmware 0.15.0 |
 | `<p>/alive` | home to display | sign of life, any content, every 60 seconds |
 | `<p>/command` | display to home | list of commands |
 | `<p>/info` | display to home | address, firmware version, debug state, see below |
@@ -59,6 +60,8 @@ Nothing has to be retained. Order after `hello` = `all`: theme, overview, all ro
 | `color` | only `light`, optional: `true` if the lamp can show colors |
 | `colors` | only `light` with `color`, optional: color keys of its own instead of those in the overview |
 | `ct`, `whites` | only `light`, optional: range of the white in kelvin, e.g. `"ct":[2200,6500]`, and up to 4 keys inside it, e.g. `"whites":[2200,2800,3900,6500]` |
+| `effects` | only `light`, optional: names of up to 12 effects, at most 80 bytes each, e.g. `"effects":["Xmas tree","Sunset"]`. Since firmware 0.16.0, older ones ignore it |
+| `sleep`, `wake` | only `light`, optional: `"sleep":30` offers a sleep light of that many minutes, `"wake":true` also a wake-up light. Since firmware 0.17.0, older ones ignore it |
 | `lamp` | only `switch` and `guarded_switch`, optional: `true` counts it as a light in the overview of the house, otherwise it is counted as a device. Since firmware 0.8.0, older ones ignore it |
 | `max_age` | read-only types: seconds after which a value is shown in grey. Optional, 0 or missing: never |
 
@@ -78,7 +81,7 @@ In every state `<field>` is the state itself, further values have a suffix.
 
 | `type` | State | Commands |
 |---|---|---|
-| `light` | `"<f>":"on\|off\|offline"`, `"<f>_pct":0..100`, lamps with white or colors also `"<f>_ct":2800` or `"<f>_rgb":"FF7000"` | `"set":"on\|off"`, `"pct":1..100`, `"ct":2800`, `"rgb":"FF7000"` or `"save"`, see below |
+| `light` | `"<f>":"on\|off\|offline"`, `"<f>_pct":0..100`, lamps with white or colors also `"<f>_ct":2800` or `"<f>_rgb":"FF7000"` or `"<f>_effect":0`, with routines `"<f>_sleep":23`, `"<f>_wake":"Mon 06:30"`, `"<f>_wake_on":1` | `"set":"on\|off"`, `"pct":1..100`, `"ct":2800`, `"rgb":"FF7000"`, `"effect":0`, `"sleep":"on\|off"`, `"wake":"on\|off"` or `"save"`, see below |
 | `switch` | `"<f>":"on\|off\|offline"` | `"set":"on\|off"` |
 | `guarded_switch` | like `switch` | like `switch`. A tap only switches on, off needs a long press |
 | `shutter` | `"<f>":"open\|closed\|opening\|closing\|stopped\|offline"`, `"<f>_pct":0..100` (100 = open) | `"set":"open\|stop\|close"` |
@@ -90,8 +93,9 @@ In every state `<field>` is the state itself, further values have a suffix.
 
 - `_ts` is the Unix time in seconds of the last report from the device. With `max_age` it decides about grey.
 - Unknown: empty text, `null`, a missing field, or `-1` for `_pct`. Numbers are JSON numbers with a point, never text.
-- A lamp sends either `_ct` or `_rgb`, whichever it shows now. Both missing: unknown. `_rgb` is always the color at full brightness, the brightness is in `_pct`.
-- A state always contains all fields of the room, except `_ct` and `_rgb`.
+- A lamp sends one of `_ct`, `_rgb` and `_effect`, whichever it shows now. All missing: unknown, or an effect that is not in `effects`. `_effect` is the place in `effects`, counted from 0. `_rgb` is always the color at full brightness, the brightness is in `_pct`.
+- A state always contains all fields of the room, except `_ct`, `_rgb`, `_effect` and `_sleep`.
+- `_sleep` are the minutes left, it is only there while the sleep light is running. `_wake` is the next time as a text of at most 11 bytes, `_wake_on` is 0 off, 1 on or 2 running.
 - Read-only types belong to `monitor`, the other types to rooms.
 
 Example `<p>/state/bedroom`
@@ -115,9 +119,9 @@ Example `<p>/state/monitor`
 ```json
 [{"device":"Study_Light","pct":80},{"device":"Study_Shutter","set":"open"},{"device":"Bedroom_Climate","set":"on","mode":"heat","target":21.5}]
 ```
-- Each entry has `device` (name from the plan). `light` takes exactly one of `set`, `pct`, `ct` or `rgb`, `climate` one or more of `set`, `mode`, `target`, `fan`, all others exactly `set`. No further fields, each device at most once.
+- Each entry has `device` (name from the plan). `light` takes exactly one of `set`, `pct`, `ct`, `rgb`, `effect`, `sleep` or `wake`, `climate` one or more of `set`, `mode`, `target`, `fan`, all others exactly `set`. No further fields, each device at most once.
 - `pct` is an integer from 1 to 100 and also switches the light on. `target` is a number between `min` and `max` in steps of `step`. `fan` is always text.
-- `ct` is an integer inside the range of the lamp, `rgb` six digits `0-9 A-F`. Both keep the brightness.
+- `ct` is an integer inside the range of the lamp, `rgb` six digits `0-9 A-F`. Both keep the brightness. `effect` is the place in the list `effects` of the lamp, counted from 0.
 - `{"device":"Sofa","save":2,"rgb":"99FFFF"}` switches nothing. It asks the home to put this color on the third color key (counted from 0), with `ct` instead of `rgb` on a white key. The home then sends a new plan.
 - `mode`, `target` and `fan` do not switch the climate device on.
 - At most 20 entries and 2048 bytes.
@@ -151,13 +155,19 @@ Optional and compiled in only if the configuration allows it (`remote_test`). Al
 ```json
 {"ip":"192.0.2.10","version":"0.11.0","board":"waveshare-esp32-c6-touch-lcd-1.47","debug":true,"minutes_left":15,"theme":"light","themes":"dark,light,night,navy"}
 ```
-`theme` is the active theme, `themes` lists those in the firmware, both since firmware 0.14.0. `board` is the name of the board file, since firmware 0.11.0. FHEM uses it to pick the right file for an update. The ESP32 adds `memory_min` (least free memory since the start, bytes), `memory_block` (largest free block now), `stack_min` and `start_reason` (number of `esp_reset_reason()`, 1 = power, 3 = restart by software such as an update, 4 = crash).
+The ESP8266 adds `dimmable` since firmware 0.14.2: `false` if its backlight is not connected to a pin and always on. Then it ignores `dim`. `theme` is the active theme, `themes` lists those in the firmware, both since firmware 0.14.0. `board` is the name of the board file, since firmware 0.11.0. FHEM uses it to pick the right file for an update. The ESP32 adds `memory_min` (least free memory since the start, bytes), `memory_block` (largest free block now), `stack_min` and `start_reason` (number of `esp_reset_reason()`, 1 = power, 3 = restart by software such as an update, 4 = crash).
+
+`boot` and `uptime` come since firmware 0.15.0: an id that changes with every start, and the seconds since then.
 
 The test program reads the address from here and fetches the pictures itself. The display never sends anything to an address it was given from outside.
 
 - Every request is signed with a password (HMAC-SHA256 with a one-time value). The password is stored on the display and never travels over MQTT or the network.
 - Simulated taps, pictures and texts need the **test mode**, which ends by itself after 5 minutes and shows a red frame with "TEST". In test mode commands are only noted, nothing is switched. This also holds for real touches.
 - The home page shows the guest password and its QR code. The display itself refuses pictures and texts of it.
+
+## Restart
+
+`<p>/reboot` with the current value of `boot` from `<p>/info` as plain text, for example `b1a2b3c4d`, restarts the display, since firmware 0.15.0. Any other content restarts nothing, the display then sends `<p>/info` again. So a message that arrives late or was retained by mistake cannot restart it again and again. Afterwards `<p>/info` arrives with a new `boot` and a small `uptime`. Do not send it within 90 seconds after an update, the ESP32 would return to the old firmware.
 
 ## Self test
 
@@ -176,7 +186,7 @@ One real key press, the command is sent as usual. Guarded switches are refused:
 ```json
 {"id":"a1b3","press":"Kitchen_Coffee","key":"toggle"}
 ```
-`key` is `up`, `toggle`, `down` (light), `white1` to `white4`, `color1` to `color9` (lamps with white or colors), `toggle` (switch), `up`, `stop`, `down` (shutter), `power`, `minus`, `plus`, `mode`, `fan` (climate). The home page with the guest password is never opened by a test.
+`key` is `up`, `toggle`, `down` (light), `white1` to `white4`, `color1` to `color9`, `effect1` to `effect12`, `sleep`, `wake` (lamps with white, colors, effects or routines), `toggle` (switch), `up`, `stop`, `down` (shutter), `power`, `minus`, `plus`, `mode`, `fan` (climate). The home page with the guest password is never opened by a test.
 
 ## Security
 

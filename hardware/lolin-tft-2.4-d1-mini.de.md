@@ -39,6 +39,12 @@ Der ESP8266 hat für die normale Firmware zu wenig Speicher. Für ihn gibt es de
 - Räume und Geräte werden nicht gespeichert, nach einem Neustart kommen sie neu von FHEM.
 - Dimmen (Attribut `dim`) geht nur, wenn auf der Rückseite des Displays TFT_LED mit D1 verbunden ist. Sonst bleibt das Licht an.
 
+**Dimmen möglich machen**
+
+Auf der Rückseite des Displays das Lötfeld TFT_LED mit D1 verbinden, nur mit D1, und das Display neu starten. Die Firmware prüft beim Start selbst, ob die Brücke da ist, und meldet es FHEM. Das Reading `dimmable` am Panel steht dann auf `yes`, und `attr Panel dim 60` wird angenommen.
+
+Ohne Brücke steht dort `no`: FHEM lehnt `dim` ab, und das Display beachtet es nicht. Das gilt ab Firmware 0.14.2 und Modul 1.6.1. Mit älterer Firmware `dim` ohne Brücke nicht setzen: Das Licht bleibt an, aber die erste Berührung nach der Pause bewirkt nichts, weil sie das Display nur wecken soll.
+
 **Aufspielen und einrichten**
 
 1. Bei den [Releases](https://github.com/RaspiLED/fhem-walldisplay/releases/latest) die Datei `walldisplay-…-lolin-tft-2.4-d1-mini-factory.bin` laden und aufspielen:

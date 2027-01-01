@@ -12,12 +12,13 @@ Geprüft mit FHEM (Featurelevel 6.5), Perl 5.34 und ESPHome 2026.12.2.
 
 ## 2. FHEM vorbereiten
 
-Modul installieren:
+Module installieren:
 ```
 update all https://raw.githubusercontent.com/RaspiLED/fhem-walldisplay/main/controls_fhem-walldisplay.txt
 reload 98_WallDisplay.pm
+reload 98_LampRoutine.pm
 ```
-Mit `update add` und derselben Adresse kommt das Modul künftig bei jedem `update` mit.
+Mit `update add` und derselben Adresse kommen sie künftig bei jedem `update` mit.
 
 Falls es noch keinen MQTT-Server gibt:
 ```
@@ -133,6 +134,8 @@ Danach das Display etwa 90 Sekunden in Ruhe lassen, auch `usb_setup.py` startet 
 
 **Sicherheit:** Die Einrichtungsseite gibt es nur im eigenen WLAN des Displays, nie im Heimnetz. Über USB kann jeder die Einstellungen ändern, der an das Board herankommt. Die Zugangsdaten liegen unverschlüsselt im Speicher des Boards. Wer das Board in der Hand hat, kann sie auslesen.
 
+**Neu starten:** `set Panel reboot` startet das Display neu, `set TYPE=WallDisplay reboot` alle auf einmal. Das Reading `reboot` zeigt nach etwa 15 Sekunden `ok`. Im Haus wird dabei nichts geschaltet. Braucht Firmware 0.15.0 und Modul 1.7.0.
+
 ### Selbst bauen
 
 ```bash
@@ -179,6 +182,7 @@ Im Eingabefeld von FHEMWEB statt `\` einfach neue Zeilen verwenden. `get Panel c
 | `themeColors`, freiwillig | `<Name>=#RRGGBB …` | `lamp=#FF8800` |
 | `colors`, freiwillig | bis zu 9 Farben und 4 Weißtöne | `FF0000 FF7000 2700K` |
 | `lampControl`, freiwillig | `keys` oder `sliders` | `sliders` |
+| `fade`, freiwillig | Zeit zum Überblenden der Lampen in Sekunden | `1` |
 
 | Attribut am Gerät | Aufbau | Beispiel |
 |---|---|---|
@@ -203,6 +207,8 @@ Wer `floors` später ergänzt oder löscht, muss auch die Zeilen in `rooms` anpa
 ### Dimmen und Ausschalten
 
 `attr Panel dim 60` macht das Display dunkler, wenn es 60 Sekunden lang niemand berührt hat, `attr Panel dim 300 0` schaltet das Licht nach 5 Minuten ganz aus. Die erste Berührung weckt es nur und schaltet nichts. Ohne das Attribut bleibt es immer hell. Braucht Firmware 0.10.0 und Modul 1.3.0.
+
+Beim [LOLIN TFT-2.4 mit D1 mini](../../hardware/lolin-tft-2.4-d1-mini.de.md) geht das erst mit einer Lötbrücke. Das Reading `dimmable` zeigt, ob sie da ist. Bei `no` lehnt FHEM das Attribut ab und nennt den Grund.
 
 ### Aussehen
 
@@ -260,7 +266,7 @@ Lampen, die ihren Weißton oder ihre Farbe ändern können, bekommen eine eigene
 
 ![Seite einer Lampe mit Tasten und Schiebern](../images/lamp-de.png)
 
-Was eine Lampe von Hue oder Zigbee2MQTT kann, wird erkannt. WLED, Nanoleaf und Tasmota haben bisher nur Helligkeit. Ein `dummy` oder ein anderes Gerät braucht im `setList` Befehle wie `ct:colorpicker,CT,154,1,500` und `rgb:colorpicker,RGB`. `get Panel check` zeigt das Ergebnis, zum Beispiel „white 2200-6500 K, color“.
+Was eine Lampe von Hue, Zigbee2MQTT, WLED, Tasmota oder Nanoleaf kann, wird erkannt. Bei WLED muss der Befehl `apiraw` im `setList` stehen, bei Tasmota `pct`, `rgb` und `CT`, so wie in den Vorlagen von FHEM. WLED mischt Weißtöne aus Rot, Grün und Blau, sie weichen deshalb von einer weißen Lampe ab. Ein `dummy` oder ein anderes Gerät braucht im `setList` Befehle wie `ct:colorpicker,CT,154,1,500` und `rgb:colorpicker,RGB`. `get Panel check` zeigt das Ergebnis, zum Beispiel „white 2200-6500 K, color“.
 
 Die Vorlagen von FHEM für Zigbee2MQTT lassen `color_mode` weg. Dann schätzt das Modul aus Farbton und Sättigung, ob eine Lampe Weiß oder Farbe zeigt, und eine blasse Farbe kann als Weiß erscheinen. Genau wird es, wenn man `color_mode:0` aus dem `jsonMap` der Lampe entfernt.
 
@@ -275,11 +281,46 @@ Mit `lampControl sliders` beginnt die Seite mit Schiebern. Ohne `colors` gibt es
 
 | Wunsch | Attribut |
 |---|---|
+| Effekte eines Nanoleaf auswählen | `attr Nanoleaf displayOptions effects="Xmas tree,Warm White"` |
 | Eigene Farben für eine Lampe | `attr Sofa displayOptions colors=FF0000,00FF00,2700K` |
 | Anderer Bereich für den Weißton | `attr Sofa displayOptions white=2700-5000` |
+| Effekte für WLED auswählen | `attr Regal displayOptions effects="Rainbow,Pacifica,Fire 2012"` |
+| Diese Lampe ohne Überblenden | `attr Sofa displayOptions fade=0` |
 | Farbe oder Weißton ausblenden | `attr Sofa displayOptions color=0 white=0` |
 
-Braucht Firmware 0.13.0 und Modul 1.5.0. Das Display am ESP8266 hat nur 256 Farben, deshalb sehen die Schieber dort streifig aus. Die Lampe bekommt trotzdem die genaue Farbe.
+**Weiches Überblenden:** Lampen wechseln in 1 Sekunde, `attr Panel fade 2` ändert das, `fade 0` schaltet es ab. Hue und Nanoleaf bekommen die Zeit mit dem Befehl, das Nanoleaf nur für die Helligkeit. WLED überblendet von selbst und bekommt sie nur, wenn `fade` gesetzt ist. Bei zwei Arten stellt man es einmal in der Lampe ein, es gilt dann auch für andere Schalter:
+
+- Tasmota: in der Konsole `Fade 1` und `Speed 2`, das ist eine Sekunde
+- Zigbee2MQTT: in den Einstellungen der Lampe `transition` auf 1
+
+**Farbwechsel und andere Effekte:** Sie stehen mit Namen auf derselben Seite wie die Effekte eines Nanoleaf.
+
+- Tasmota: Farbkreis und Zufallsfarben
+- WLED: zwölf gängige, mit `displayOptions effects` jeder andere aus der Liste von WLED, mit dem Namen aus WLED. Farbe, Weißton und Effekt gelten immer für alle ausgewählten Segmente, eigene Farben einzelner Segmente gehen dabei verloren
+- Hue: Farbkreis und was die Lampe der Bridge meldet, zum Beispiel Kerze
+- Zigbee2MQTT: wenn im `setList` ein Befehl wie `effect:colorloop,candle,stop_hue_effect` steht
+
+Braucht Firmware 0.16.0 und Modul 1.9.0. Tasmota und Hue sind noch nicht mit einer echten Lampe getestet.
+
+**Einschlaflicht und Aufwachlicht:** Dafür gibt es das kleine Modul `98_LampRoutine.pm`. Es geht mit jeder dimmbaren Lampe und auch ohne Display.
+
+```
+define Nachttisch_Ablauf LampRoutine Nachttisch
+attr Nachttisch_Ablauf wakeTime 06:30 08:30
+```
+
+Auf der Seite der Lampe steht dann ein Reiter mit einem Mond und zwei Tasten:
+
+- **Einschlafen** dimmt die Lampe über 30 Minuten bis aus. Zeigt sie Weiß, wird es dabei wärmer. Beim nächsten Einschalten bekommt sie ihre alte Helligkeit zurück.
+- **Aufwachen** zeigt die nächste Weckzeit und schaltet das Aufwachlicht an oder aus. Es beginnt 30 Minuten vorher mit 1 % und endet hell. Läuft es gerade, beendet ein Tipp nur diesen Morgen.
+
+Die erste Zeit in `wakeTime` gilt für Wochentage, die zweite fürs Wochenende und die Feiertage aus `global holiday2we`, `-` heißt keine. Ohne `wakeTime` gibt es nur die Taste zum Einschlafen. Wer die Lampe selbst schaltet, dimmt oder umfärbt, beendet den Ablauf. Dauer, Helligkeit und Weißton stellt man mit `sleepMinutes`, `wakeMinutes`, `wakePct` und `wakeWhite` ein. Zum Ausprobieren: `set Nachttisch_Ablauf wake now 2` dauert zwei Minuten.
+
+Braucht Firmware 0.17.0 und Modul 1.10.0.
+
+**Effekte eines Nanoleaf:** Ein Nanoleaf (Modul `31_Aurora.pm`) zeigt wie jede Lampe Weiß und Farbe und dazu die Effekte, die auf ihm gespeichert sind. Hat eine Lampe Effekte, stehen oben Symbole: Glühbirne für Weiß, Palette für Farbe, Sterne für Effekte. Ein Tipp auf einen Namen startet den Effekt, **Mehr** blättert weiter, der laufende Effekt ist umrahmt. Bis zu 12 Effekte passen, mit `displayOptions effects` sucht man sie aus. Andere Lampen bekommen Effekte über `setList`, zum Beispiel `effect:Candle#Light,Sunset`, `#` steht dort für ein Leerzeichen. Effektnamen mit Zeichen wie `;` oder `:` fehlen, weil FHEM sie im Befehl anders versteht. Ohne das Modul `98_AuroraEvents.pm` erfährt FHEM erst nach bis zu fünf Minuten, wenn der Effekt woanders gewechselt wurde. Braucht Firmware 0.16.0 und Modul 1.8.0.
+
+Für alles andere auf dieser Seite reichen Firmware 0.13.0 und Modul 1.5.0. Das Display am ESP8266 hat nur 256 Farben, deshalb sehen die Schieber dort streifig aus. Die Lampe bekommt trotzdem die genaue Farbe.
 
 ### Haus auf einen Blick
 

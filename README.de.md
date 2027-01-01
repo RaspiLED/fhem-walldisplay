@@ -6,7 +6,7 @@
 
 Ein kleines Touch-Display für die Wand, das die Räume eines [FHEM](https://fhem.de/)-Hauses zeigt und steuert. Es besteht aus zwei Teilen:
 
-- **`98_WallDisplay.pm`**, ein FHEM-Modul. Räume und Geräte werden über Attribute ausgewählt, programmieren muss man nichts.
+- **`98_WallDisplay.pm`**, ein FHEM-Modul. Räume und Geräte werden über Attribute ausgewählt, programmieren muss man nichts. Dazu kommt `98_LampRoutine.pm` für Einschlaflicht und Aufwachlicht.
 - **Firmware** für Displays mit ESP32 oder ESP8266 auf Basis von [ESPHome](https://esphome.io/). Sie weiß nichts über das Haus. Räume, Namen und Zustände kommen über MQTT, eine neue Lampe braucht also nie eine neue Firmware.
 
 ![Seiten des Displays mit dem Demohaus](docs/images/pages-de.png)

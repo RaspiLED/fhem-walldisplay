@@ -3,6 +3,7 @@
 substitutions:
   board: lolin-tft-2.4-d1-mini
   chip_board: d1_mini
+  backlight_check: "5"   # the firmware finds out whether TFT_LED is soldered to this GPIO, see output
 
 spi:
   clk_pin: GPIO14    # D5
