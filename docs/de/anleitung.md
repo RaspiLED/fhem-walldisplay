@@ -12,12 +12,13 @@ Geprüft mit FHEM (Featurelevel 6.5), Perl 5.34 und ESPHome 2026.12.2.
 
 ## 2. FHEM vorbereiten
 
-Modul installieren:
+Module installieren:
 ```
 update all https://raw.githubusercontent.com/RaspiLED/fhem-walldisplay/main/controls_fhem-walldisplay.txt
 reload 98_WallDisplay.pm
+reload 98_LampRoutine.pm
 ```
-Mit `update add` und derselben Adresse kommt das Modul künftig bei jedem `update` mit.
+Mit `update add` und derselben Adresse kommen sie künftig bei jedem `update` mit.
 
 Falls es noch keinen MQTT-Server gibt:
 ```
@@ -300,6 +301,22 @@ Mit `lampControl sliders` beginnt die Seite mit Schiebern. Ohne `colors` gibt es
 - Zigbee2MQTT: wenn im `setList` ein Befehl wie `effect:colorloop,candle,stop_hue_effect` steht
 
 Braucht Firmware 0.16.0 und Modul 1.9.0. Tasmota und Hue sind noch nicht mit einer echten Lampe getestet.
+
+**Einschlaflicht und Aufwachlicht:** Dafür gibt es das kleine Modul `98_LampRoutine.pm`. Es geht mit jeder dimmbaren Lampe und auch ohne Display.
+
+```
+define Nachttisch_Ablauf LampRoutine Nachttisch
+attr Nachttisch_Ablauf wakeTime 06:30 08:30
+```
+
+Auf der Seite der Lampe steht dann ein Reiter mit einem Mond und zwei Tasten:
+
+- **Einschlafen** dimmt die Lampe über 30 Minuten bis aus. Zeigt sie Weiß, wird es dabei wärmer. Beim nächsten Einschalten bekommt sie ihre alte Helligkeit zurück.
+- **Aufwachen** zeigt die nächste Weckzeit und schaltet das Aufwachlicht an oder aus. Es beginnt 30 Minuten vorher mit 1 % und endet hell. Läuft es gerade, beendet ein Tipp nur diesen Morgen.
+
+Die erste Zeit in `wakeTime` gilt für Wochentage, die zweite fürs Wochenende und die Feiertage aus `global holiday2we`, `-` heißt keine. Ohne `wakeTime` gibt es nur die Taste zum Einschlafen. Wer die Lampe selbst schaltet, dimmt oder umfärbt, beendet den Ablauf. Dauer, Helligkeit und Weißton stellt man mit `sleepMinutes`, `wakeMinutes`, `wakePct` und `wakeWhite` ein. Zum Ausprobieren: `set Nachttisch_Ablauf wake now 2` dauert zwei Minuten.
+
+Braucht Firmware 0.17.0 und Modul 1.10.0.
 
 **Effekte eines Nanoleaf:** Ein Nanoleaf (Modul `31_Aurora.pm`) zeigt wie jede Lampe Weiß und Farbe und dazu die Effekte, die auf ihm gespeichert sind. Hat eine Lampe Effekte, stehen oben Symbole: Glühbirne für Weiß, Palette für Farbe, Sterne für Effekte. Ein Tipp auf einen Namen startet den Effekt, **Mehr** blättert weiter, der laufende Effekt ist umrahmt. Bis zu 12 Effekte passen, mit `displayOptions effects` sucht man sie aus. Andere Lampen bekommen Effekte über `setList`, zum Beispiel `effect:Candle#Light,Sunset`, `#` steht dort für ein Leerzeichen. Effektnamen mit Zeichen wie `;` oder `:` fehlen, weil FHEM sie im Befehl anders versteht. Ohne das Modul `98_AuroraEvents.pm` erfährt FHEM erst nach bis zu fünf Minuten, wenn der Effekt woanders gewechselt wurde. Braucht Firmware 0.16.0 und Modul 1.8.0.
 

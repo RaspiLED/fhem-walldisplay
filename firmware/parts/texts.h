@@ -21,7 +21,8 @@ enum Text {
   T_ROOMS_N, T_GUEST, T_WAIT_TIME, T_EXPIRED, T_VALID_UNTIL, T_WAIT_FOR,
   T_LIGHTS_N, T_LIGHTS_OFF, T_LIGHT_ON, T_LIGHTS_ON, T_DEVICES_N, T_DEVICES_OFF, T_DEVICE_ON, T_DEVICES_ON,
   T_SHUTTERS_N, T_SHUTTERS_CLOSED, T_SHUTTER_OPEN, T_SHUTTERS_OPEN, T_CLIMATE_OFF, T_CLIMATE_ON, T_CLIMATES_ON, T_HOUSE,
-  T_WHITE, T_COLOR, T_BRIGHTNESS, T_TONE, T_HUE, T_SATURATION, T_SAVE_HERE, T_YES, T_NO, T_COUNT
+  T_WHITE, T_COLOR, T_BRIGHTNESS, T_TONE, T_HUE, T_SATURATION, T_SAVE_HERE, T_YES, T_NO,
+  T_SLEEP, T_WAKE, T_COUNT
 };
 
 static const char *const TEXTS[T_COUNT][2] = {
@@ -42,7 +43,7 @@ static const char *const TEXTS[T_COUNT][2] = {
     {"Klima aus", "Climate off"}, {"Klima an", "Climate on"}, {"Klimageräte an", "AC units on"}, {"Haus", "House"},
     // Page of a lamp
     {"Weiß", "White"}, {"Farbe", "Color"}, {"Helligkeit", "Brightness"}, {"Weißton", "White tone"}, {"Farbton", "Hue"}, {"Sättigung", "Saturation"},
-    {"Hier speichern?", "Save here?"}, {"Ja", "Yes"}, {"Nein", "No"},
+    {"Hier speichern?", "Save here?"}, {"Ja", "Yes"}, {"Nein", "No"}, {"Einschlafen", "Fall asleep"}, {"Aufwachen", "Wake up"},
 };
 static const char *const WEEKDAY[7][2] = {{"So", "Sun"}, {"Mo", "Mon"}, {"Di", "Tue"}, {"Mi", "Wed"}, {"Do", "Thu"}, {"Fr", "Fri"}, {"Sa", "Sat"}};
 static const char *const MONTH[12][2] = {
@@ -59,6 +60,15 @@ static std::string number(float v, int digits) {
   return s;
 }
 static std::string percent(int p) { return std::to_string(p) + (lang == DE ? " %" : "%"); }
+// Second lines on the keys of the routines. left: minutes while it runs, otherwise -1. on: 0 off, 1 on, 2 running
+static std::string sleep_text(int minutes, int left) {
+  std::string m = std::to_string(left >= 0 ? left : minutes) + " min";
+  return left >= 0 ? (lang == DE ? "noch " + m : m + " left") : (lang == DE ? "aus in " : "off in ") + m;
+}
+static std::string wake_text(const std::string &at, int on) {
+  if (on == 2) return lang == DE ? "läuft" : "running";
+  return on == 1 ? at : (at.empty() ? "" : at + ": ") + text(T_OFF);
+}
 // weekday 0 = Sunday, month 1..12
 static std::string date(int weekday, int day, int month) {
   return std::string(WEEKDAY[weekday % 7][lang]) + ", " + std::to_string(day) + (lang == DE ? ". " : " ") + MONTH[(month + 11) % 12][lang];

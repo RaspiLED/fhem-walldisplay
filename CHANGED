@@ -1,3 +1,4 @@
+2027-01-01 firmware 0.17.0, 98_WallDisplay.pm 1.10.0, 98_LampRoutine.pm 1.0.0: new module for a sleep light and a wake-up light with every dimmable lamp, both have keys on the page of the lamp (not tested with real lamps yet)
 2027-01-01 98_WallDisplay.pm 1.9.0: WLED and Tasmota lamps with white, color and effects, color cycles by name for Hue, zigbee2mqtt, WLED and Tasmota, attribute fade, WLED is also switched on by a color and a color ends its effect (Tasmota and Hue not tested with real lamps yet)
 2027-01-01 firmware 0.16.0, 98_WallDisplay.pm 1.8.0: Nanoleaf with white, color and its stored effects, lamps with effects have a tab for them, displayOptions effects chooses them, also from setList effect:A,B, a color chosen while a Nanoleaf or Hue lamp is off keeps the brightness from before
 2027-01-01 firmware 0.15.0, 98_WallDisplay.pm 1.7.0: set reboot restarts the display from FHEM, info tells uptime and an id of the current start

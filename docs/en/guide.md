@@ -12,12 +12,13 @@ Tested with FHEM (feature level 6.5), Perl 5.34 and ESPHome 2026.12.2.
 
 ## 2. Prepare FHEM
 
-Install the module:
+Install the modules:
 ```
 update all https://raw.githubusercontent.com/RaspiLED/fhem-walldisplay/main/controls_fhem-walldisplay.txt
 reload 98_WallDisplay.pm
+reload 98_LampRoutine.pm
 ```
-With `update add` and the same address, the module is included in every later `update`.
+With `update add` and the same address, they are included in every later `update`.
 
 If there is no MQTT server yet:
 ```
@@ -301,6 +302,22 @@ attr Panel lampControl sliders
 - Zigbee2MQTT: if `setList` has a command like `effect:colorloop,candle,stop_hue_effect`
 
 Needs firmware 0.16.0 and module 1.9.0. Tasmota and Hue are not tested with a real lamp yet.
+
+**Sleep light and wake-up light:** The small module `98_LampRoutine.pm` does this, with every dimmable lamp and also without a display.
+
+```
+define Bedside_Routine LampRoutine Bedside
+attr Bedside_Routine wakeTime 06:30 08:30
+```
+
+The page of the lamp then has a tab with a moon and two keys:
+
+- **Fall asleep** dims the lamp over 30 minutes until it is off. If it shows white, it gets warmer. The next time it is switched on, it gets its old brightness back.
+- **Wake up** shows the next wake-up time and switches the wake-up light on or off. It starts 30 minutes earlier with 1 % and ends bright. While it is running, a tap only ends it for this morning.
+
+The first time in `wakeTime` is for weekdays, the second for the weekend and the holidays of `global holiday2we`, `-` means none. Without `wakeTime` there is only the key to fall asleep. Whoever switches, dims or recolors the lamp ends the routine. `sleepMinutes`, `wakeMinutes`, `wakePct` and `wakeWhite` set duration, brightness and white. To try it: `set Bedside_Routine wake now 2` takes two minutes.
+
+Needs firmware 0.17.0 and module 1.10.0.
 
 **Effects of a Nanoleaf:** A Nanoleaf (module `31_Aurora.pm`) offers white and color like any other lamp, and the effects stored on it. A lamp with effects has symbols at the top: a bulb for white, a palette for color, stars for effects. A tap on a name starts the effect, **More** turns the page, the running effect has a frame. Up to 12 effects fit, `displayOptions effects` chooses them. Other lamps get effects from `setList`, for example `effect:Candle#Light,Sunset`, where `#` stands for a space. Effect names with characters like `;` or `:` are left out, because FHEM reads them differently in a command. Without the module `98_AuroraEvents.pm` FHEM learns of an effect that was changed elsewhere only after up to five minutes. Needs firmware 0.16.0 and module 1.8.0.
 

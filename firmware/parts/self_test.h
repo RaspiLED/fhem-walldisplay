@@ -42,6 +42,9 @@ static std::string state_of(const Element &x) {
   if (z.ct > 0) t += ",\"ct\":" + std::to_string(z.ct);
   if (z.rgb >= 0) t += ",\"rgb\":" + quoted(hex(z.rgb));
   if (z.effect >= 0) t += ",\"effect\":" + std::to_string(z.effect);
+  const Lamp &l = x.la();
+  if (l.left >= 0) t += ",\"sleep\":" + std::to_string(l.left);
+  if (l.wake) { if (!l.wake_at.empty()) t += ",\"wake\":" + quoted(l.wake_at); t += ",\"wake_on\":" + std::to_string(l.wake_on); }
   if (x.type == CLIMATE) {
     if (z.mode >= 0) t += std::string(",\"mode\":\"") + MODES[z.mode] + "\"";
     if (z.fan >= 0) t += ",\"fan\":" + quoted(x.li.fans[z.fan]);
@@ -67,6 +70,8 @@ static std::vector<Key> keys_of(int e) {
   for (int i = 0; i < (int) el(e).la().whites.size(); i++) l.push_back({"white" + std::to_string(i + 1), nullptr, false, WHITE_MODE, i});
   if (el(e).la().color) for (int i = 0; i < (int) lamp_colors(el(e)).size(); i++) l.push_back({"color" + std::to_string(i + 1), nullptr, false, COLOR_MODE, i});
   for (int i = 0; i < (int) el(e).la().effects.size(); i++) l.push_back({"effect" + std::to_string(i + 1), nullptr, false, EFFECT_MODE, i});
+  if (el(e).la().sleep) l.push_back({"sleep", nullptr, false, ROUTINE_MODE, 0});
+  if (el(e).la().wake) l.push_back({"wake", nullptr, false, ROUTINE_MODE, 1});
   return l;
 }
 
@@ -153,6 +158,7 @@ static void loop() {
       bool before = lamp.sliders; lamp.sliders = false; open_lamp(e_); lamp.mode = keys[key_].mode; show_lamp(); lamp.sliders = before;
       int nr = keys[key_].nr;
       if (lamp.mode == EFFECT_MODE) { lamp.page = nr / lamp.rows; paint_effects(); keys[key_].o = lamp.effect[nr % lamp.rows]; }
+      else if (lamp.mode == ROUTINE_MODE) keys[key_].o = lamp.routine[nr];
       else keys[key_].o = (lamp.mode == WHITE_MODE ? lamp.white : lamp.color)[nr];
       lv_obj_update_layout(lamp.box);   // just built, without this it has no place yet
     }

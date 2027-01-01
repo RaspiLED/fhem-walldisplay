@@ -17,6 +17,7 @@ package main;
 
 use strict;
 use warnings;
+use POSIX ();
 use Digest::MD5 qw(md5_hex);
 use Digest::SHA qw(sha256_hex);
 use IO::Socket::INET;
@@ -27,7 +28,7 @@ use HttpUtils;
 
 our (%defs, %attr, %modules, $init_done, $unicodeEncoding, $readingFnAttributes);
 
-my $WallDisplay_Version  = "1.9.0";
+my $WallDisplay_Version  = "1.10.0";
 my $WallDisplay_Protocol = 3;
 my $WallDisplay_MaxBytes = 2048;
 my $WallDisplay_MaxEffects = 12;
@@ -492,6 +493,30 @@ sub WallDisplay_ToKelvin {
   return defined($diff) && $diff <= 5 ? $best : undef;
 }
 
+# The device of 98_LampRoutine.pm for sleep and wake-up light of a lamp, undef if there is none
+sub WallDisplay_Routine {
+  my ($e) = @_;
+  return undef if !$e->{dim};
+  my ($n) = grep { ($defs{$_}{TYPE} // "") eq "LampRoutine" && ($defs{$_}{LAMP} // "") eq $e->{dev} && !AttrVal($_, "disable", 0) } sort keys %defs;
+  return $n;
+}
+sub WallDisplay_Wakes { my ($e) = @_; return AttrVal($e->{routine}, "wakeTime", "") =~ /\d/ ? 1 : 0; }
+# sleep: minutes left, only while it runs. wake: next time, wake_on: 0 off, 1 on, 2 running
+sub WallDisplay_RoutineState {
+  my ($e, $lang) = @_;
+  my $n = $e->{routine};
+  my $run = ReadingsVal($n, "running", "none");
+  my %s;
+  $s{sleep} = ReadingsNum($n, "minutesLeft", 1) if $run eq "sleep";
+  return \%s if !WallDisplay_Wakes($e);
+  $s{wake_on} = $run eq "wake" ? 2 : ReadingsVal($n, "wake", "on") eq "on" ? 1 : 0;
+  if (ReadingsVal($n, "next", "") =~ /^(\d{4})-(\d\d)-(\d\d) (\d\d:\d\d)\z/) {
+    my $day = (localtime(POSIX::mktime(0, 0, 12, $3, $2 - 1, $1 - 1900, 0, 0, -1)))[6];
+    $s{wake} = ($lang eq "en" ? qw(Sun Mon Tue Wed Thu Fri Sat) : qw(So Mo Di Mi Do Fr Sa))[$day] . " $4";
+  }
+  return \%s;
+}
+
 # State of a color lamp: (effect => place in the list), (ct => kelvin) or (rgb => RRGGBB with full brightness), nothing if unknown
 sub WallDisplay_LampState {
   my ($e, $n) = @_;
@@ -809,7 +834,7 @@ sub WallDisplay_Build {
       }
       $err //= "field $e->{field} is there twice in $r" if $e && grep { $_->{field} eq $e->{field} } @{$room{$r}};
       if ($err) { push @p, "$n: $err"; }
-      else      { push @p, "$n: $e->{note}" if $e->{note}; $e->{room} = $r; $e->{fadeSet} = 1 if defined(AttrVal($name, "fade", undef)); $id{$e->{id}} = $e; push @{$room{$r}}, $e; }
+      else      { push @p, "$n: $e->{note}" if $e->{note}; $e->{room} = $r; $e->{routine} = WallDisplay_Routine($e); $e->{fadeSet} = 1 if defined(AttrVal($name, "fade", undef)); $id{$e->{id}} = $e; push @{$room{$r}}, $e; }
     }
     my $m = AttrVal($n, "displayMonitor", "");
     if ($m ne "" && ($m !~ /\bdisplay=(\S+)/ || $1 eq $name)) {
@@ -831,7 +856,7 @@ sub WallDisplay_Build {
 
   # Which device concerns which rooms
   foreach my $r (keys %room) {
-    foreach my $e (@{$room{$r}}) { $c{watch}{$_}{$r} = 1 foreach @{$e->{members}}, grep { defined($_) } $e->{opt}{power}, map { $e->{kind} eq "nanoleaf" ? WallDisplay_AuroraEvents($_) : undef } @{$e->{members}}; }
+    foreach my $e (@{$room{$r}}) { $c{watch}{$_}{$r} = 1 foreach @{$e->{members}}, grep { defined($_) } $e->{routine}, $e->{opt}{power}, map { $e->{kind} eq "nanoleaf" ? WallDisplay_AuroraEvents($_) : undef } @{$e->{members}}; }
   }
   $c{watch}{$_->{dev}}{monitor} = 1 foreach @monitor;
 
@@ -854,6 +879,7 @@ sub WallDisplay_Build {
       $more .= sprintf(',"ct":[%d,%d],"whites":[%s]', @{$e->{white}}, join(",", @{WallDisplay_Whites($e, $palette)})) if $e->{white};
       $more .= ',"color":true' . (@{$e->{own}{colors}} ? sprintf(',"colors":[%s]', join(",", map { qq("$_") } @{$e->{own}{colors}})) : "") if $e->{color};
       $more .= sprintf(',"effects":[%s]', join(",", map { '"' . WallDisplay_EffectLabel($_) . '"' } @{$e->{effects}})) if $e->{effects};
+      $more .= sprintf(',"sleep":%d', AttrVal($e->{routine}, "sleepMinutes", 30)) . (WallDisplay_Wakes($e) ? ',"wake":true' : "") if $e->{routine};
       sprintf('{"type":"%s","name":%s,"field":"%s","device":"%s"%s}', $e->{type}, $e->{name}, $e->{field}, $e->{id}, $more);
     } @{$room{$r}}); };
     $el{$r} = $elements->();
@@ -1032,6 +1058,10 @@ sub WallDisplay_RoomState {
       push @f, sprintf('"%s_ct":%d', $f, $l{ct}) if $l{ct};
       push @f, sprintf('"%s_rgb":"%s"', $f, $l{rgb}) if $l{rgb};
       push @f, sprintf('"%s_effect":%d', $f, $l{effect}) if defined($l{effect});
+    }
+    if ($e->{routine}) {
+      my $x = WallDisplay_RoutineState($e, AttrVal($hash->{NAME}, "language", "de"));
+      push @f, map { sprintf($_ eq "wake" ? '"%s_%s":"%s"' : '"%s_%s":%d', $f, $_, $x->{$_}) } sort keys %$x;
     }
   }
   return "{" . join(",", @f) . "}";
@@ -1212,9 +1242,10 @@ sub WallDisplay_Notify {
       if ($ev =~ /^(?:INITIALIZED|REREADCFG)$/) { delete $hash->{helper}{sentRev}; delete $hash->{helper}{sentTheme}; WallDisplay_Later($hash); }
       elsif (!$init_done) { next; }
       elsif ($ev =~ /^(?:ATTR|DELETEATTR) \S+ (?:display(?:Room|Name|Options|Monitor)|alias|model|subType|setList|readingList)\b/) { WallDisplay_Later($hash); }
+      elsif ($ev =~ /^(?:ATTR|DELETEATTR) (\S+) (?:sleepMinutes|wakeTime|disable)\b/ && $defs{$1} && ($defs{$1}{TYPE} // "") eq "LampRoutine") { WallDisplay_Later($hash); }
       elsif ($ev =~ /^(?:DEFINED|MODIFIED|DELETED|RENAMED) (\S+)(?: (\S+))?/) {
         my $w = $hash->{helper}{c}{watch} // {};
-        WallDisplay_Later($hash) if grep { defined($_) && ($w->{$_} || $_ eq $hash->{TRANSPORT} || AttrVal($_, "displayRoom", "") ne "" || AttrVal($_, "displayMonitor", "") ne "") } $1, $2;
+        WallDisplay_Later($hash) if grep { defined($_) && ($w->{$_} || ($defs{$_} && ($defs{$_}{TYPE} // "") eq "LampRoutine") || $_ eq $hash->{TRANSPORT} || AttrVal($_, "displayRoom", "") ne "" || AttrVal($_, "displayMonitor", "") ne "") } $1, $2;
       }
     }
     return;
@@ -1276,8 +1307,9 @@ sub WallDisplay_Parse {
     return (undef, "command missing") if !%w;
     my $e = $c->{id}{$id};
     return (undef, "device not allowed") if !$e;
-    my $k = $e->{class} == 1 ? WallDisplay_ClimateCommands($e, \%w) : defined($w{save}) ? WallDisplay_SaveColor($hash, $e, \%w) : WallDisplay_Commands($e, \%w);
+    my $k = defined($w{sleep}) || defined($w{wake}) ? WallDisplay_RoutineCommands($e, \%w) : $e->{class} == 1 ? WallDisplay_ClimateCommands($e, \%w) : defined($w{save}) ? WallDisplay_SaveColor($hash, $e, \%w) : WallDisplay_Commands($e, \%w);
     return (undef, "command not allowed") if !$k;
+    unshift @$k, "set $e->{routine} stop" if $e->{routine} && !defined($w{sleep}) && !defined($w{wake}) && !defined($w{save}) && ReadingsVal($e->{routine}, "running", "none") ne "none";
     push @b, @$k;
   }
   return (\@b, undef);
@@ -1300,6 +1332,17 @@ sub WallDisplay_ClimateCommands {
   }
   my %name = (mode => "mode ", target => "desired-temp ", fan => "fan ", set => "");
   return [map { "set $e->{members}[0] $name{$_}$w->{$_}" } grep { defined($w->{$_}) } qw(mode target fan set)];
+}
+
+# sleep or wake. A wake-up light that is running only ends, it stays on for the next days
+sub WallDisplay_RoutineCommands {
+  my ($e, $w) = @_;
+  my ($k) = keys %$w;
+  return undef if !$e->{routine} || keys(%$w) != 1 || $w->{$k} !~ /^(?:on|off)\z/ || ($k eq "wake" && !WallDisplay_Wakes($e));
+  my $runs = ReadingsVal($e->{routine}, "running", "none") eq $k;
+  return [$runs ? "set $e->{routine} stop" : ()] if $k eq "sleep" && $w->{$k} eq "off";
+  return ["set $e->{routine} stop"] if $k eq "wake" && $w->{$k} eq "off" && $runs;
+  return ["set $e->{routine} " . ($k eq "sleep" ? "sleep" : "wake $w->{$k}")];
 }
 
 # Exactly one of set, pct, ct or rgb
@@ -1419,7 +1462,7 @@ sub WallDisplay_TestPick {
   if (($e->{kind} // "") eq "power") { $s{value} = $x->{$f} if defined($x->{$f}); return \%s; }
   $s{set} = $x->{$f} // "";
   $s{set} = "" if ($e->{class} // 0) == 2 && $s{set} =~ /^(?:open|closed|stopped)$/;
-  foreach (qw(pct mode fan target temp ct rgb effect)) { $s{$_} = $x->{"${f}_$_"} if defined($x->{"${f}_$_"}) && $x->{"${f}_$_"} ne ""; }
+  foreach (qw(pct mode fan target temp ct rgb effect sleep wake wake_on)) { $s{$_} = $x->{"${f}_$_"} if defined($x->{"${f}_$_"}) && $x->{"${f}_$_"} ne ""; }
   return \%s;
 }
 sub WallDisplay_TestState { my ($hash, $e) = @_; return WallDisplay_TestPick(WallDisplay_RoomState($hash, $e->{room}), $e); }
@@ -1461,6 +1504,8 @@ sub WallDisplay_TestExpect {
   return { rgb => $e->{keys}{colors}[$1 - 1] // "?" } if $key =~ /^color(\d)$/;
   return { ct => $e->{keys}{whites}[$1 - 1] // "?" } if $key =~ /^white(\d)$/;
   return { effect => $1 - 1 } if $key =~ /^effect(\d+)$/;
+  return $s->{sleep} ? { sleep => "off" } : $on eq "on" ? { sleep => "on" } : undef if $key eq "sleep";
+  return { wake => $s->{wake_on} ? "off" : "on" } if $key eq "wake";
   if ($key eq "up") { return $on eq "off" ? { set => "on" } : { pct => $p < 0 ? 100 : $p >= 80 ? 100 : (int($p / 20) + 1) * 20 }; }
   return undef if $on eq "off" || ($p >= 0 && $p <= 5);
   return { pct => $p < 0 ? 50 : $p <= 20 ? 5 : int(($p - 1) / 20) * 20 };
@@ -1496,6 +1541,8 @@ sub WallDisplay_TestReport {
   my @sent = map { WallDisplay_TestPick($_, $e) } grep { defined($_) } $hash->{helper}{sent}{$r}, time() - ($hash->{helper}{sentAt}{$r} // 0) < 5 ? $hash->{helper}{sentBefore}{$r} : ();
   if (WallDisplay_Older(ReadingsVal($hash->{TRANSPORT}, "info_version", ""), 0, 13)) { delete @{$_}{qw(ct rgb)} foreach @sent; }   # unknown to older firmware
   if (WallDisplay_Older(ReadingsVal($hash->{TRANSPORT}, "info_version", ""), 0, 16)) { delete $_->{effect} foreach @sent; }
+  my $routines = $e->{routine} && !WallDisplay_Older(ReadingsVal($hash->{TRANSPORT}, "info_version", ""), 0, 17);
+  if (!$routines) { delete @{$_}{qw(sleep wake wake_on)} foreach @sent; }
   $bad->("display shows " . WallDisplay_TestText($s) . ", FHEM sent " . WallDisplay_TestText($sent[0])) if !grep { WallDisplay_TestSame($s, $_) } @sent;
   return if $r eq "monitor";
   $bad->("wrong device name " . ($x->{device} // "?")) if !defined($x->{pressed}) && ($x->{device} // "") ne $e->{id};
@@ -1508,6 +1555,7 @@ sub WallDisplay_TestReport {
     push @want, map { my $w = $_; map { "$w$_" } 1 .. @{$e->{keys}{"${w}s"}} } qw(white color) if $new;
   }
   push @want, map { "effect$_" } 1 .. @{$e->{effects}} if $e->{effects} && !WallDisplay_Older(ReadingsVal($hash->{TRANSPORT}, "info_version", ""), 0, 16);
+  push @want, "sleep", WallDisplay_Wakes($e) ? "wake" : () if $routines;
   @want = ($t->{key}) if defined($x->{pressed});
   my @k = ref($x->{keys}) eq "ARRAY" ? @{$x->{keys}} : ();
   $bad->("keys " . join(",", map { $_->{key} // "?" } @k) . " instead of " . join(",", @want)) if join(",", map { $_->{key} // "?" } @k) ne join(",", @want);
@@ -1854,7 +1902,7 @@ sub WallDisplay_Get {
   if ($cmd =~ /^(?:check|plan|states)$/) {
     my $c = $hash->{helper}{c} = WallDisplay_Build($hash);
     return join("\n", @{$c->{problems}} ? @{$c->{problems}} : "No problems found.", "",
-      map { my $r = $_; ("$r->{id}:", map { "  $_->{dev}: $_->{type}, recognised as $_->{kind}" . ($_->{white} ? ", white $_->{white}[0]-$_->{white}[1] K" : "") . ($_->{color} ? ", color" : "") . ($_->{effects} ? ", effects " . join(", ", map { WallDisplay_EffectLabel($_) } @{$_->{effects}}) : "")
+      map { my $r = $_; ("$r->{id}:", map { "  $_->{dev}: $_->{type}, recognised as $_->{kind}" . ($_->{white} ? ", white $_->{white}[0]-$_->{white}[1] K" : "") . ($_->{color} ? ", color" : "") . ($_->{effects} ? ", effects " . join(", ", map { WallDisplay_EffectLabel($_) } @{$_->{effects}}) : "") . ($_->{routine} ? ", routine $_->{routine}" : "")
         . ($_->{kind} eq "tasmotalight" && $_->{fade} > 0 && ReadingsVal($_->{members}[0], "Fade", "") =~ /^off$/i ? ", does not fade: send the Tasmota commands Fade 1 and Speed " . (int($_->{fade} * 2) || 1) : "") } @{$c->{elements}{$r->{id}}}) } @{$c->{rooms}}) if $cmd eq "check";
     return join("\n", map { "$_->[0] $_->[1]" } @{$c->{plan}}) if $cmd eq "plan";
     return join("\n", (map { "state/$_ " . WallDisplay_RoomState($hash, $_) } (map { $_->{id} } @{$c->{rooms}}), @{$c->{monitor}} ? "monitor" : ()),
@@ -1917,7 +1965,7 @@ define Panel WallDisplay Display_MQTT</pre>
         Debug is switched on for this if necessary and off again afterwards. Result: readings selfTest (running, ok, failed), selfTestInfo, selfTestErrors and
         <code>get selftest</code>. Needs firmware 0.4.0 and the reading test_report.</li>
     <li><a id="WallDisplay-set-press"></a>press &lt;device&gt; &lt;key&gt;<br>Presses one key on the display, the device is <b>really switched</b>.
-        Keys: up, toggle, down (lights), white1 to white4 and color1 to color9 (lamps with white tone or colors), toggle (switches), up, stop, down (shutters), power, minus, plus, mode, fan (climate).</li>
+        Keys: up, toggle, down (lights), white1 to white4 and color1 to color9 (lamps with white tone or colors), sleep, wake (lamps with a LampRoutine), toggle (switches), up, stop, down (shutters), power, minus, plus, mode, fan (climate).</li>
     <li><a id="WallDisplay-set-reboot"></a>reboot<br>Restarts the display, for all displays at once <code>set TYPE=WallDisplay reboot</code>. It is back after about 15 seconds.
         Nothing in the house is switched, all settings are kept. Refused while an update or a self test is running and for 90 seconds after an update. Result: reading reboot (running, ok, failed).
         Needs firmware 0.15.0.</li>
@@ -2054,7 +2102,7 @@ define Panel WallDisplay Display_MQTT</pre>
         Debug wird daf&uuml;r bei Bedarf ein- und danach wieder ausgeschaltet. Ergebnis: Readings selfTest (running, ok, failed), selfTestInfo, selfTestErrors
         und <code>get selftest</code>. Braucht Firmware ab 0.4.0 und das Reading test_report.</li>
     <li><a id="WallDisplay-set-press"></a>press &lt;Ger&auml;t&gt; &lt;Taste&gt;<br>Dr&uuml;ckt eine Taste am Display, das Ger&auml;t wird <b>wirklich</b> geschaltet.
-        Tasten: up, toggle, down (Licht), white1 bis white4 und color1 bis color9 (Lampen mit Wei&szlig;ton oder Farbe), toggle (Schalter), up, stop, down (Rollladen), power, minus, plus, mode, fan (Klima).</li>
+        Tasten: up, toggle, down (Licht), white1 bis white4 und color1 bis color9 (Lampen mit Wei&szlig;ton oder Farbe), sleep, wake (Lampen mit einer LampRoutine), toggle (Schalter), up, stop, down (Rollladen), power, minus, plus, mode, fan (Klima).</li>
     <li><a id="WallDisplay-set-reboot"></a>reboot<br>Startet das Display neu, alle Displays auf einmal mit <code>set TYPE=WallDisplay reboot</code>. Nach etwa 15 Sekunden ist es wieder da.
         Im Haus wird nichts geschaltet, alle Einstellungen bleiben. Abgelehnt, solange ein Update oder ein Selbsttest l&auml;uft und 90 Sekunden nach einem Update. Ergebnis: Reading reboot (running, ok, failed).
         Braucht Firmware 0.15.0.</li>
