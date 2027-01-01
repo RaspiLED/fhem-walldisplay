@@ -27,10 +27,11 @@ use HttpUtils;
 
 our (%defs, %attr, %modules, $init_done, $unicodeEncoding, $readingFnAttributes);
 
-my $WallDisplay_Version  = "1.8.0";
+my $WallDisplay_Version  = "1.9.0";
 my $WallDisplay_Protocol = 3;
 my $WallDisplay_MaxBytes = 2048;
 my $WallDisplay_MaxEffects = 12;
+our ($WallDisplay_Lang, $WallDisplay_Fade) = ("de", 1);        # language and fade of the display whose plan is being built
 my %WallDisplay_LastPct;                                      # brightness of a lamp before it was switched off
 my $WallDisplay_Repo     = "RaspiLED/fhem-walldisplay";   # the only source of set ota
 # What a theme gives a colour to, the same names as in firmware/parts/themes.h
@@ -45,6 +46,7 @@ my %WallDisplay_Types = (
   dimmer   => { class => 0, dim => 1 },   # state on/off, pct 0..100
   nanoleaf => { class => 0, dim => 1 },   # state on/off, pct 0..100, offline if state is something else
   tasmota  => { class => 0, dim => 0 },   # MQTT2_DEVICE with LWT, option channel for one relay of several
+  tasmotalight => { class => 0, dim => 1 },   # MQTT2_DEVICE of a Tasmota lamp, pct 0..100
   tplink   => { class => 0, dim => 0 },   # TPLinkHS110, polled
   switch   => { class => 0, dim => 0 },   # anything with state on/off
   wfrac    => { class => 1, dim => 0 },   # WFRAC air conditioner
@@ -62,7 +64,7 @@ sub WallDisplay_Initialize {
   $hash->{GetFn}    = "WallDisplay_Get";
   $hash->{AttrFn}   = "WallDisplay_Attr";
   $hash->{NotifyFn} = "WallDisplay_Notify";
-  $hash->{AttrList} = "disable:0,1 floors:textField-long rooms:textField-long language:de,en dim colors:textField-long lampControl:keys,sliders theme:dark,light,night,navy themeColors:textField-long weatherDevice outdoorTemp neverControl "
+  $hash->{AttrList} = "disable:0,1 floors:textField-long rooms:textField-long language:de,en dim colors:textField-long lampControl:keys,sliders fade theme:dark,light,night,navy themeColors:textField-long weatherDevice outdoorTemp neverControl "
                     . $readingFnAttributes;
   return;
 }
@@ -128,6 +130,8 @@ sub WallDisplay_Attr {
       return "colors: $err" if $err;
     } elsif ($a eq "lampControl") {
       return "lampControl: keys or sliders" if $v !~ /^(?:keys|sliders)$/;
+    } elsif ($a eq "fade") {
+      return "fade: seconds from 0 to 10, e.g. 1 or 0.5" if !WallDisplay_IsFade($v);
     } elsif ($a eq "theme") {
       return "theme: name of a theme (a-z, 0-9, _, at most 16 characters)" if $v !~ /^[a-z0-9_]{1,16}\z/;
     } elsif ($a eq "themeColors") {
@@ -137,7 +141,7 @@ sub WallDisplay_Attr {
       return "neverControl: invalid regular expression" if !defined(eval { qr/^(?:$v)$/ });
     }
   }
-  WallDisplay_Later($hash) if $init_done && $a =~ /^(?:disable|floors|rooms|language|dim|colors|lampControl|theme|themeColors|weatherDevice|outdoorTemp|neverControl)$/;
+  WallDisplay_Later($hash) if $init_done && $a =~ /^(?:disable|floors|rooms|language|dim|colors|lampControl|fade|theme|themeColors|weatherDevice|outdoorTemp|neverControl)$/;
   return;
 }
 
@@ -183,6 +187,8 @@ sub WallDisplay_Dim {
   return ($s + 0, $p + 0);
 }
 
+sub WallDisplay_IsFade { my ($v) = @_; return $v =~ /^(?:\d(?:\.\d)?|10)\z/a ? 1 : 0; }
+
 # ---------------------------------------------------------------- Color lamps
 
 my @WallDisplay_Colors = qw(FF0000 FF7000 FFD800 00C800 00D8B0 40B0FF 0028FF 9000FF FF40A0);   # keys without the attribute colors
@@ -209,9 +215,9 @@ sub WallDisplay_Caps {
     my $t = AttrVal($n, "subType", "");
     $c{ct}  = { cmd => "ct", min => 2200, max => 6500, mired => 1 } if $t =~ /^(?:extcolordimmer|ctdimmer)$/;
     $c{rgb} = { cmd => "rgb" } if $t =~ /^(?:ext)?colordimmer$/;
-  } elsif ($k =~ /^(?:zigbee|dimmer)$/) {
+  } elsif ($k =~ /^(?:zigbee|dimmer|tasmotalight)$/) {
     my $list = AttrVal($n, "setList", "");
-    if ($list =~ /(?:^|\s)(ct|color_temp)(?::(?:colorpicker,CT|slider),(\d+),\d+,(\d+)\S*)?(?=\s|$)/) {
+    if ($list =~ /(?:^|\s)((?i:ct|color_temp))(?::(?:colorpicker,CT|slider),(\d+),\d+,(\d+)\S*)?(?=\s|$)/) {
       my ($cmd, $min, $max) = ($1, $2 // 154, $3 // 454);
       my $mired = $max < 1000;
       ($min, $max) = map { int(10000 / $_ + 0.5) * 100 } $max, $min || 1 if $mired;
@@ -219,24 +225,100 @@ sub WallDisplay_Caps {
     }
     $c{rgb} = { cmd => $1 } if $list =~ /(?:^|\s)(\w+):colorpicker,(?:RGB|HEX)\b/ || $list =~ /(?:^|\s)(rgb)(?=\s|$)/;
   }
+  if ($k eq "wled" && WallDisplay_Raw($n)) {                  # also RGB strips show whites, mixed from the colors
+    $c{ct}  = { cmd => "", min => 2200, max => 6500 };
+    $c{rgb} = { cmd => "rgb" };
+  }
   if ($k eq "nanoleaf") {
     $c{ct}  = { cmd => "ct", min => 1200, max => 6500 };
     $c{rgb} = { cmd => "rgb" };
   }
-  my $effects = WallDisplay_Effects($n, $k);
-  $c{effect} = { cmd => "effect", names => $effects } if @$effects;
+  my $effects = WallDisplay_Effects($n, $k, $c{rgb} ? 1 : 0);
+  $c{effect} = $effects if @{$effects->{names}};
   return \%c;
 }
 
-# The effects stored in a lamp, as the lamp names them. Nanoleaf lists them after its first answer, others in setList with # for a space.
+# WLED through its JSON interface: one command for everything, also while it is off
+sub WallDisplay_Raw { my ($n) = @_; return AttrVal($n, "setList", "") =~ /(?:^|\s)apiraw(?=\s|:|$)/ ? 1 : 0; }
+sub WallDisplay_Wled {
+  my ($n, $json, $fade) = @_;
+  return "set $n apiraw {\"on\":true,$json" . (defined($fade) ? sprintf(',"tt":%d', $fade * 10) : "") . "}";
+}
+
+# Effects with the same name everywhere. All others are shown as the lamp names them
+my %WallDisplay_EffectNames = (
+  colorloop => ["Farbkreis", "Color cycle"], random => ["Zufallsfarben", "Random colors"], candle => ["Kerze", "Candle"], fire => ["Kaminfeuer", "Fireplace"],
+  fireplace => ["Kaminfeuer", "Fireplace"], prism => ["Prisma", "Prism"], sparkle => ["Funkeln", "Sparkle"], opal => ["Opal", "Opal"], glisten => ["Glitzern", "Glisten"],
+  underwater => ["Unter Wasser", "Underwater"], cosmos => ["Kosmos", "Cosmos"], sunbeam => ["Sonnenstrahl", "Sunbeam"], enchant => ["Zauber", "Enchant"],
+  sunrise => ["Sonnenaufgang", "Sunrise"], sunset => ["Sonnenuntergang", "Sunset"]);
+# WLED has more than 200. These are offered without displayOptions effects, as far as the lamp has them
+my @WallDisplay_WledEffects = ("Colorloop", "Rainbow", "Breathe", "Candle", "Fire 2012", "Pacifica", "Aurora", "Sunrise", "Twinklefox", "Colorwaves", "Fireworks", "Meteor");
+
+# The effects of a lamp: { names => [as shown], set => { name => command }, now => { value of the reading => name }, other => { other name => name },
+# first => [offered without displayOptions effects], stop => command }. Without set the name itself is the command.
+# Nanoleaf lists them after its first answer, others in setList with # for a space.
 # Names that would mean something else inside a FHEM command are left out
 sub WallDisplay_Effects {
-  my ($n, $k) = @_;
-  my $l = [];
-  if ($k eq "nanoleaf") { $l = $defs{$n}{helper}{effects}; }
-  elsif ($k eq "dimmer" && AttrVal($n, "setList", "") =~ /(?:^|\s)effect:(\S+)/) { $l = [map { s/#/ /gr } split(/,/, $1)]; }
-  return [] if ref($l) ne "ARRAY";
-  return [grep { defined($_) && !ref($_) && length($_) <= 40 && /^[^ ]+(?: [^ ]+)*\z/ && !/[^ !#&'()*+,.\/0-9?A-Z_a-z\x{80}-\x{10FFFF}-]/ } @$l];
+  my ($n, $k, $color) = @_;
+  my ($list, @l, %f) = (AttrVal($n, "setList", ""));
+  my $add = sub {                                             # value, name of the lamp, command
+    my ($v, $x, $cmd) = @_;
+    my $s = $WallDisplay_EffectNames{$x} ? $WallDisplay_EffectNames{$x}[$WallDisplay_Lang eq "en" ? 1 : 0] : $x;
+    return if $f{set}{$s};
+    push @l, $s;
+    $f{set}{$s} = $cmd; $f{now}{$v} = $s;
+    $f{other}{WallDisplay_EffectText($x)} = $s;
+  };
+  if ($k eq "nanoleaf") {
+    my $x = $defs{$n}{helper}{effects};
+    @l = grep { defined($_) && !ref($_) } @$x if ref($x) eq "ARRAY";
+  } elsif ($k eq "wled" && WallDisplay_Raw($n)) {
+    my $i = 0;
+    foreach my $x (split(/,/, ReadingsVal($n, ".effects", ""))) {
+      my $id = $i++;                                          # 0 = Solid, the color itself
+      $add->($id, $x, WallDisplay_Wled($n, "\"seg\":{\"fx\":$id}")) if $id && $x !~ /^(?:RSVD|-|\s*)$/;
+    }
+    $f{first} = \@WallDisplay_WledEffects;
+  } elsif ($k eq "tasmotalight" && $color) {
+    my $cmd = WallDisplay_Scheme($n);
+    if (defined($cmd)) { $add->(2, "colorloop", "$cmd 2"); $add->(4, "random", "$cmd 4"); $f{stop} = "$cmd 0"; }
+  } elsif ($k eq "hue") {
+    if ($color) { $add->("colorloop", "colorloop", "set $n effect colorloop"); $f{stop} = "set $n effect none"; }
+    foreach my $x (WallDisplay_HueEffects($n)) { $add->($x, $x, "set $n v2effect $x"); }
+  } elsif ($k =~ /^(?:dimmer|zigbee)$/ && $list =~ /(?:^|\s)effect:(\S+)/) {
+    my @x = map { s/#/ /gr } split(/,/, $1);
+    shift @x if @x && $x[0] eq "select";
+    my ($stop) = grep { my $s = $_; grep { $_ eq $s } @x } qw(stop_hue_effect stop_effect finish_effect none);
+    $f{stop} = "set $n effect $stop" if $stop;
+    # signals and not effects
+    foreach my $x (grep { !/^(?:blink|breathe|okay|channel_change|finish_effect|stop_effect|stop_hue_effect|none|noArg|textField\S*|slider|selectnumbers|[{].*)$/ } @x) { $add->($x, $x, "set $n effect $x") if WallDisplay_EffectOk($x); }
+  }
+  $f{names} = [grep { WallDisplay_EffectOk($_) } @l];
+  return \%f;
+}
+sub WallDisplay_EffectOk { my ($s) = @_; return length($s) <= 40 && $s =~ /^[^ ]+(?: [^ ]+)*\z/ && $s !~ /[^ !#&'()*+,.\/0-9?A-Z_a-z\x{80}-\x{10FFFF}-]/; }
+
+# Effects of newer Hue lamps, known after the bridge has reported them
+sub WallDisplay_HueEffects {
+  my ($n) = @_;
+  my $io = $defs{$n}{IODev};
+  return if ref($io) ne "HASH" || !$io->{has_v2_api} || !defined(&HUEBridge_V2IdOfV1Id) || ($defs{$n}{helper}{devtype} // "") ne "";
+  my $id = eval { HUEBridge_V2IdOfV1Id($io, "light", "/lights/$defs{$n}{ID}") };
+  my $l  = eval { $io->{helper}{resource}{by_id}{$id}{effects}{effect_values} } if $id;
+  return if ref($l) ne "ARRAY";
+  return grep { !ref($_) && /^[a-z_]{1,30}\z/ && $_ ne "no_effect" } @$l;
+}
+
+# FHEM command for the color cycles of Tasmota (Scheme): from setList, otherwise next to the topic of the color. undef if there is none
+sub WallDisplay_Scheme {
+  my ($n) = @_;
+  my $list = AttrVal($n, "setList", "");
+  return "set $n $1" if $list =~ m{^\s*(\w+)(?::\S+)?\s+[^\s\{]+/SCHEME\s*$}im;
+  my ($topic) = $list =~ m{^\s*\w+(?::\S+)?\s+([\w./-]+)/COLOR1?(?:\s|$)}im;
+  my $io = $defs{$n}{IODev};
+  $io = ref($io) eq "HASH" ? $io->{NAME} : AttrVal($n, "IODev", "");
+  return undef if !defined($topic) || ($io // "") !~ /^[\w.]+\z/;
+  return "set $io publish $topic/Scheme";
 }
 # For the plan, like all other texts there
 sub WallDisplay_EffectLabel { my ($s) = @_; return $unicodeEncoding ? $s : WallDisplay_EffectText($s); }
@@ -252,11 +334,19 @@ sub WallDisplay_AuroraEvents {
 sub WallDisplay_EffectState {
   my ($e, $n) = @_;
   my $c = $e->{caps}{$n}{effect};
-  my $now = ReadingsVal($n, "effect", "");
+  my $now = ReadingsVal($n, $e->{kind} eq "tasmotalight" ? "Scheme" : "effect", "");
   if ($e->{kind} eq "nanoleaf") {
     return undef if ReadingsVal($n, "colormode", "") ne "effect";
     my $v = WallDisplay_AuroraEvents($n);
     $now = ReadingsVal($v, "effect", $now) if defined($v) && ReadingsVal($v, "state", "") eq "connected";
+  } elsif ($e->{kind} =~ /^(?:wled|tasmotalight)$/) {
+    return undef if $now !~ /^[1-9]\d*\z/a;                    # 0 = the color itself
+  } elsif ($e->{kind} eq "hue") {
+    my $v2 = ReadingsVal($n, "v2effect", "no_effect");
+    $now = $v2 if $v2 !~ /^(?:no_effect|)\z/;
+    return undef if $now =~ /^(?:none|)\z/;
+  } elsif ($e->{kind} eq "zigbee") {                          # reports everything together, so the times say nothing
+    return undef if $now =~ /^(?:|none|null|set .*|blink|breathe|okay|channel_change|finish_effect|stop_effect|stop_hue_effect)\z/;
   } else {
     my $m = ReadingsVal($n, "colormode", ReadingsVal($n, "color_mode", ""));
     return undef if $now eq "" || ($m ne "" && $m !~ /^effect/);
@@ -264,6 +354,7 @@ sub WallDisplay_EffectState {
     foreach (qw(ct rgb)) { my $x = $e->{caps}{$n}{$_}; return undef if $x && ReadingsTimestamp($n, $x->{cmd}, "") ge $at; }
   }
   return -1 if !$e->{effects};
+  $now = $c->{now}{$now} // $now;
   $now = WallDisplay_EffectText($now);
   my ($i) = grep { WallDisplay_EffectText($e->{effects}[$_]) eq $now } 0 .. $#{$e->{effects}};
   return $i // -1;
@@ -281,9 +372,11 @@ sub WallDisplay_Spread {
 sub WallDisplay_Lamp {
   my ($e) = @_;
   my $o = $e->{opt};
-  foreach (qw(color white colors effects)) { return "displayOptions: $_ only fits lamps with brightness" if defined($o->{$_}) && !$e->{dim}; }
+  foreach (qw(color white colors effects fade)) { return "displayOptions: $_ only fits lamps with brightness" if defined($o->{$_}) && !$e->{dim}; }
   return undef if !$e->{dim};
   return "displayOptions: color is 0 or 1" if defined($o->{color}) && $o->{color} !~ /^[01]$/;
+  return "displayOptions: fade is a time from 0 to 10 seconds" if defined($o->{fade}) && !WallDisplay_IsFade($o->{fade});
+  $e->{fade} = $o->{fade} // $WallDisplay_Fade;
   return "displayOptions: white is 0 or a range like 2200-6500" if defined($o->{white}) && ($o->{white} !~ /^(?:0|(\d{4,5})-(\d{4,5}))$/ || (defined($1) && ($1 < 1000 || $2 > 10000 || $1 >= $2)));
   my %c = map { $_ => WallDisplay_Caps($_, $e->{kind}) } @{$e->{members}};
   if ($e->{kind} eq "hue") {                                  # groups and unknown lamps have no subType
@@ -303,14 +396,16 @@ sub WallDisplay_Lamp {
     $e->{white} = [$min + 0, $max + 0] if $min < $max;
   }
   if (($o->{effects} // "") ne "0" && $all->("effect") && @{$e->{members}} == 1) {
-    my @l = @{$c{$e->{members}[0]}{effect}{names}};
+    my $f = $c{$e->{members}[0]}{effect};
+    my @l = @{$f->{names}};
     if (defined($o->{effects})) {                             # only these, in this order
-      my %has = map { WallDisplay_EffectText($_) => $_ } @l;
+      my %has = (%{$f->{other} // {}}, map { WallDisplay_EffectText($_) => $_ } @l);
       my @want = map { s/^\s+|\s+$//gr } split(/,/, $o->{effects});
       my @no = grep { !defined($has{WallDisplay_EffectText($_)}) } @want;
       $e->{note} = "displayOptions: effects: the lamp has no effect \"" . join("\", \"", @no) . "\"" if @no;   # deleted in the app: not a reason to lose the lamp
       @l = grep { defined($_) } map { $has{WallDisplay_EffectText($_)} } @want;
     }
+    elsif ($f->{first}) { my %has = map { $_ => 1 } @l; @l = grep { $has{$_} } @{$f->{first}}; }
     splice(@l, $WallDisplay_MaxEffects) if @l > $WallDisplay_MaxEffects;
     $e->{effects} = \@l if @l;
   }
@@ -366,6 +461,37 @@ sub WallDisplay_IsWhite {
   return abs($s - $ws) <= 8 && ($ws <= 25 || abs($h - $wh) <= 5) ? 1 : 0;
 }
 
+# Tasmota reports all channels in one value, RRGGBB and then up to two whites: (red, green, blue, 1 if only the white is on)
+sub WallDisplay_Channels {
+  my ($n, $cmd) = @_;
+  foreach ($cmd, "rgb", "Color") {
+    next if ReadingsVal($n, $_, "") !~ /^#?([0-9A-Fa-f]{2})([0-9A-Fa-f]{2})([0-9A-Fa-f]{2})((?:[0-9A-Fa-f]{2}){0,2})\z/;
+    my ($r, $g, $b, $w) = (hex($1), hex($2), hex($3), $4);
+    return ($r, $g, $b, !$r && !$g && !$b && $w =~ /[^0]/ ? 1 : 0);
+  }
+  return;
+}
+
+# White mixed from red, green and blue, after Tanner Helland as WLED does it: kelvin => (red, green, blue)
+sub WallDisplay_FromKelvin {
+  my ($k) = @_;
+  my $t = $k / 100;
+  my @v = $t <= 66 ? (255, 99.4708025861 * log($t) - 161.1195681661, $t <= 19 ? 0 : 138.5177312231 * log($t - 10) - 305.0447927307)
+                   : (329.698727446 * ($t - 60) ** -0.1332047592, 288.1221695283 * ($t - 60) ** -0.0755148492, 255);
+  return map { $_ < 0 ? 0 : $_ > 255 ? 255 : int($_ + 0.5) } @v;
+}
+# The other way round: kelvin if the color is such a white between min and max, undef if it is another color
+sub WallDisplay_ToKelvin {
+  my ($min, $max, @rgb) = @_;
+  my ($best, $diff);
+  for (my $k = $min; $k <= $max; $k += 50) {
+    my @v = WallDisplay_FromKelvin($k);
+    my ($d) = sort { $b <=> $a } map { abs($v[$_] - $rgb[$_]) } 0 .. 2;
+    ($best, $diff) = ($k, $d) if !defined($diff) || $d < $diff;
+  }
+  return defined($diff) && $diff <= 5 ? $best : undef;
+}
+
 # State of a color lamp: (effect => place in the list), (ct => kelvin) or (rgb => RRGGBB with full brightness), nothing if unknown
 sub WallDisplay_LampState {
   my ($e, $n) = @_;
@@ -375,7 +501,17 @@ sub WallDisplay_LampState {
     return $i < 0 ? () : (effect => $i) if defined($i);
   }
   my ($white, $color) = ($e->{white} && $c->{ct}, $e->{color} && $c->{rgb});
-  if ($white && $color) {
+  if ($e->{kind} eq "wled") {                                 # knows only colors
+    my @v = WallDisplay_Rgb($n, "rgb");
+    my $k = @v && $white ? WallDisplay_ToKelvin(@{$e->{white}}, @v) : undef;
+    return (ct => $k) if defined($k);
+    $white = undef;
+  } elsif ($e->{kind} eq "tasmotalight" && $color) {
+    my @v = WallDisplay_Channels($n, $color->{cmd});
+    return if !@v;
+    if ($v[3]) { $color = undef; return (rgb => "FFFFFF") if !$white; }
+    else { return WallDisplay_Full(@v[0 .. 2]); }
+  } elsif ($white && $color) {
     my $m = ReadingsVal($n, "colormode", ReadingsVal($n, "color_mode", ""));
     my @hs = WallDisplay_Rgb($n, $c->{rgb}{cmd}) ? () : WallDisplay_HueSat($e, $n);
     my $pale = @hs && ReadingsVal($n, $c->{ct}{cmd}, "") =~ /^([1-9]\d*)/ ? WallDisplay_IsWhite($1, @hs) : undef;   # without color_mode
@@ -383,7 +519,7 @@ sub WallDisplay_LampState {
     if ($m ne "" ? $m =~ /^(?:ct|color_temp)$/ : $later) { $color = undef; } else { $white = undef; }
   }
   if ($white) {
-    my $v = ReadingsVal($n, $white->{cmd}, "") =~ /^(\d+)/ ? $1 : 0;
+    my ($v) = map { ReadingsVal($n, $_, "") =~ /^(\d+)/ ? $1 : () } $white->{cmd}, $e->{kind} eq "tasmotalight" ? ("CT", "ct") : ();
     return if !$v;
     $v = 1e6 / $v if $v < 1000;                               # mired
     $v = int($v / 10 + 0.5) * 10;
@@ -392,30 +528,58 @@ sub WallDisplay_LampState {
     my @v = $e->{kind} eq "nanoleaf" ? () : WallDisplay_Rgb($n, $color->{cmd});   # there it contains the brightness
     if (!@v) { my @hs = WallDisplay_HueSat($e, $n); @v = WallDisplay_FromHueSat(@hs, $e->{kind} eq "nanoleaf") if @hs; }
     return if !@v;
-    my ($top) = sort { $b <=> $a } @v;
-    return (rgb => sprintf("%02X%02X%02X", map { int($_ * 255 / $top + 0.5) } @v)) if $top;
+    return WallDisplay_Full(@v);
   }
   return;
+}
+# The color at full brightness
+sub WallDisplay_Full {
+  my @v = @_;
+  my ($top) = sort { $b <=> $a } @v;
+  return $top ? (rgb => sprintf("%02X%02X%02X", map { int($_ * 255 / $top + 0.5) } @v)) : ();
 }
 
 # Commands for a new white or color, one per lamp, because the names of the commands may differ
 sub WallDisplay_LampCommands {
   my ($e, $what, $v) = @_;
   my @l;
+  my ($k, $fade) = ($e->{kind}, $e->{fade});
   foreach my $n (@{$e->{members}}) {
     my $c = $e->{caps}{$n}{$what};
+    if ($what eq "effect") {
+      my $name = $e->{effects}[$v];
+      push @l, $c->{set}{$name} // "set $n effect $name";
+      next;
+    }
+    if ($k eq "wled") {                                       # a color alone neither ends an effect nor switches on
+      my @rgb = $what eq "ct" ? WallDisplay_FromKelvin($v) : map { hex($_) } unpack("(A2)3", $v);
+      push @l, WallDisplay_Wled($n, sprintf('"seg":{"fx":0,"col":[[%d,%d,%d]]}', @rgb), WallDisplay_OwnFade($e));
+      next;
+    }
     my $x = $what eq "ct" && $c->{mired} ? int(1e6 / $v + 0.5) : $v;
-    $x = $e->{effects}[$v] if $what eq "effect";
+    my $f = $e->{caps}{$n}{effect};
+    my (undef, $p) = WallDisplay_Light($e, $n);
+    $p = $WallDisplay_LastPct{$n} // 0 if $p <= 0;            # off: as bright as before, otherwise it would be 100 %
+    if ($f && $f->{stop} && defined(WallDisplay_EffectState($e, $n))) {
+      push @l, $k eq "hue" && ReadingsVal($n, "v2effect", "no_effect") !~ /^(?:no_effect|)\z/ ? "set $n v2effect no_effect" : $f->{stop};
+    }
     my $more = "";
-    if ($e->{kind} =~ /^(?:hue|nanoleaf)$/ && $what eq "rgb") {   # there a color contains the brightness, so it is sent along
-      my (undef, $p) = WallDisplay_Light($e, $n);
-      $p = $WallDisplay_LastPct{$n} // 0 if $p <= 0;          # off: as bright as before, otherwise it would be 100 %
+    if ($k eq "tasmotalight") {
+      if ($what eq "rgb") { $x = join("", map { sprintf("%02X", int(hex($_) * ($p || 100) / 100 + 0.99)) } unpack("(A2)3", $v)); }   # the color contains the brightness
+      else { push @l, "set $n $c->{cmd} $x"; push @l, "set $n pct $p" if $p > 0; next; }   # the white has its own
+    } elsif ($k eq "hue") {
+      $more = " : pct $p" if $what eq "rgb" && $p > 0;        # there a color contains the brightness, so it is sent along
+      $more .= sprintf(" : transitiontime %d", $fade * 10);
+    } elsif ($k eq "nanoleaf" && $what eq "rgb") {
       $more = " : pct $p" if $p > 0;
     }
     push @l, "set $n $c->{cmd} $x$more";
   }
   return @l;
 }
+
+# WLED fades by itself. A time of its own is only sent if somebody asks for one
+sub WallDisplay_OwnFade { my ($e) = @_; return defined($e->{opt}{fade}) || $e->{fadeSet} ? $e->{fade} : undef; }
 
 # A long press on a color key puts the present color there. It goes where the list came from: the lamp or the display.
 # Other displays with the same list get the new one, too.
@@ -521,7 +685,7 @@ sub WallDisplay_Detect {
   if ($t eq "MQTT2_DEVICE") {
     return "wled"    if $m =~ /wled/;
     return "zigbee"  if $m =~ /^zigbee2mqtt_light/;
-    return "tasmota" if $m =~ /^tasmota/;
+    return $list =~ /(?:^|\s)pct\b/ ? "tasmotalight" : "tasmota" if $m =~ /^tasmota/;
   }
   return "shutter" if $list =~ /(?:^|\s)open\b/  && $list =~ /(?:^|\s)close\b/;
   return "dimmer"  if $list =~ /(?:^|\s)pct\b/   && $list =~ /(?:^|\s)on\b/;
@@ -530,7 +694,7 @@ sub WallDisplay_Detect {
 }
 
 my %WallDisplay_Options = map { $_ => 1 }
-  qw(type field id order members source channel mirror guarded dimmable power powerDelay before min max step modes fans light color white colors effects);
+  qw(type field id order members source channel mirror guarded dimmable power powerDelay before min max step modes fans light color white colors effects fade);
 my %WallDisplay_MonitorOptions = map { $_ => 1 } qw(display field order name reading timeReading maxAge closed open);
 my %WallDisplay_MonitorKinds = (
   contact => { type => "contact", reading => "contact" },   motion => { type => "motion", reading => "occupancy" },
@@ -607,6 +771,8 @@ sub WallDisplay_Build {
   my ($hash) = @_;
   my $name = $hash->{NAME};
   my (%c, @p);
+  local $WallDisplay_Lang = AttrVal($name, "language", "de") eq "en" ? "en" : "de";
+  local $WallDisplay_Fade = AttrVal($name, "fade", 1);
   my ($floors, $e1) = WallDisplay_Lines("floors", AttrVal($name, "floors", ""));
   my $flat = AttrVal($name, "floors", "") !~ /^\s*[^#\s\\]/m;       # no floors: the display shows the rooms at once
   my ($rooms,  $e2) = WallDisplay_Lines("rooms",  AttrVal($name, "rooms", ""), $flat);
@@ -643,7 +809,7 @@ sub WallDisplay_Build {
       }
       $err //= "field $e->{field} is there twice in $r" if $e && grep { $_->{field} eq $e->{field} } @{$room{$r}};
       if ($err) { push @p, "$n: $err"; }
-      else      { push @p, "$n: $e->{note}" if $e->{note}; $e->{room} = $r; $id{$e->{id}} = $e; push @{$room{$r}}, $e; }
+      else      { push @p, "$n: $e->{note}" if $e->{note}; $e->{room} = $r; $e->{fadeSet} = 1 if defined(AttrVal($name, "fade", undef)); $id{$e->{id}} = $e; push @{$room{$r}}, $e; }
     }
     my $m = AttrVal($n, "displayMonitor", "");
     if ($m ne "" && ($m !~ /\bdisplay=(\S+)/ || $1 eq $name)) {
@@ -751,15 +917,16 @@ sub WallDisplay_Light {
     $p = ReadingsNum($n, "pct", 0);
   } else {
     $s = ReadingsVal($n, $o->{channel} // "state", "");
-    return ("offline", -1) if $k =~ /^(?:wled|tasmota)$/ && lc(ReadingsVal($n, "LWT", "")) ne "online";
+    return ("offline", -1) if $k =~ /^(?:wled|tasmota|tasmotalight)$/ && lc(ReadingsVal($n, "LWT", "")) ne "online";
     return ("wait", 0) if $s =~ /^set/i;
     $s = lc($s);
     return ("offline", -1) if $k eq "tplink" && ($s !~ /^(?:on|off)$/ || ReadingsAge($n, "time", 9999) > 900);   # polled every few minutes
     $s = "" if $s !~ /^(?:on|off)$/;
-    my $b = ReadingsVal($n, $k eq "dimmer" ? "pct" : "brightness", 0);
+    my $pct = $k =~ /^(?:dimmer|tasmotalight)$/;
+    my $b = ReadingsVal($n, $pct ? "pct" : "brightness", $k eq "tasmotalight" ? ReadingsVal($n, "Dimmer", 0) : 0);
     return ("wait", 0) if $e->{dim} && $b =~ /^set/i;
     $b = $b =~ /^(\d+)/ ? $1 : 0;
-    $p = $k eq "dimmer" ? $b : int($b * 100 / ($k eq "wled" ? 255 : 254) + 0.5);
+    $p = $pct ? $b : int($b * 100 / ($k eq "wled" ? 255 : 254) + 0.5);
     $p = 1 if $b > 0 && $p < 1;
   }
   $p = int($p + 0.5);
@@ -989,7 +1156,7 @@ sub WallDisplay_Rebuild {
 
 sub WallDisplay_AllEffects {
   my ($c) = @_;
-  return join("|", map { "$_=" . join(",", map { WallDisplay_EffectText($_) } @{WallDisplay_Effects($_, "nanoleaf")}) } grep { ($defs{$_}{TYPE} // "") eq "Aurora" } sort keys %{$c->{watch} // {}});
+  return join("|", map { "$_=" . join(",", map { WallDisplay_EffectText($_) } @{WallDisplay_Effects($_, "nanoleaf")->{names}}) } grep { ($defs{$_}{TYPE} // "") eq "Aurora" } sort keys %{$c->{watch} // {}});
 }
 
 # Every minute: sign of life, and what changes without an event (weather, age of the gate)
@@ -1159,7 +1326,12 @@ sub WallDisplay_Commands {
     $cmd = join("; ", WallDisplay_LampCommands($e, $what, $w->{$what}));
   } else {
     return undef if !$e->{dim} || !defined($pct) || $pct !~ /^(?:[1-9][0-9]?|100)\z/a;
-    $cmd = $k eq "zigbee" ? "set $g brightness " . int($pct * 254 / 100 + 0.5)
+    my $fade = WallDisplay_OwnFade($e);
+    my $on   = (WallDisplay_Light($e, $e->{members}[0]))[0] eq "on";
+    $cmd = $k eq "hue" ? "set $g pct $pct $e->{fade}"
+         : $k eq "nanoleaf" && $on && $e->{fade} > 0 ? "set $g pct $pct $e->{fade}"
+         : $k eq "wled" && defined($fade) && !grep({ !WallDisplay_Raw($_) } @{$e->{members}}) ? WallDisplay_Wled($g, '"bri":' . int($pct * 255 / 100 + 0.5), $fade)
+         : $k eq "zigbee" ? "set $g brightness " . int($pct * 254 / 100 + 0.5)
          : $k eq "wled"   ? "set $g brightness " . int($pct * 255 / 100 + 0.5) : "set $g pct $pct";
   }
   push @before, "set $e->{dev} $set" if $o->{mirror} && defined($set);
@@ -1682,7 +1854,8 @@ sub WallDisplay_Get {
   if ($cmd =~ /^(?:check|plan|states)$/) {
     my $c = $hash->{helper}{c} = WallDisplay_Build($hash);
     return join("\n", @{$c->{problems}} ? @{$c->{problems}} : "No problems found.", "",
-      map { my $r = $_; ("$r->{id}:", map { "  $_->{dev}: $_->{type}, recognised as $_->{kind}" . ($_->{white} ? ", white $_->{white}[0]-$_->{white}[1] K" : "") . ($_->{color} ? ", color" : "") . ($_->{effects} ? ", effects " . join(", ", map { WallDisplay_EffectLabel($_) } @{$_->{effects}}) : "") } @{$c->{elements}{$r->{id}}}) } @{$c->{rooms}}) if $cmd eq "check";
+      map { my $r = $_; ("$r->{id}:", map { "  $_->{dev}: $_->{type}, recognised as $_->{kind}" . ($_->{white} ? ", white $_->{white}[0]-$_->{white}[1] K" : "") . ($_->{color} ? ", color" : "") . ($_->{effects} ? ", effects " . join(", ", map { WallDisplay_EffectLabel($_) } @{$_->{effects}}) : "")
+        . ($_->{kind} eq "tasmotalight" && $_->{fade} > 0 && ReadingsVal($_->{members}[0], "Fade", "") =~ /^off$/i ? ", does not fade: send the Tasmota commands Fade 1 and Speed " . (int($_->{fade} * 2) || 1) : "") } @{$c->{elements}{$r->{id}}}) } @{$c->{rooms}}) if $cmd eq "check";
     return join("\n", map { "$_->[0] $_->[1]" } @{$c->{plan}}) if $cmd eq "plan";
     return join("\n", (map { "state/$_ " . WallDisplay_RoomState($hash, $_) } (map { $_->{id} } @{$c->{rooms}}), @{$c->{monitor}} ? "monitor" : ()),
       "state/weather " . WallDisplay_Weather($hash));
@@ -1785,6 +1958,8 @@ attr MyLamp displayName Ceiling</pre>
     <li><a id="WallDisplay-attr-colors"></a>colors &lt;list&gt;<br>Keys on the page of lamps with white tone or colors: up to 9 colors as RRGGBB and up to 4 whites in kelvin, separated by spaces,
         e.g. <code>FF0000 FF7000 0028FF 2700K 4000K</code>. Default: nine common colors, whites spread over the range of the lamp. A long press on a key on the display saves the color
         shown there in this attribute, also for other displays with the same list. "Save config" keeps it after a restart. Needs firmware 0.13.0.</li>
+    <li><a id="WallDisplay-attr-fade"></a>fade &lt;seconds&gt;<br>Lamps change softly in this time, 0 to 10, e.g. 0.5. Default: 1. Hue and Nanoleaf get it with the command. WLED fades by itself and gets it only if this attribute is set.
+        Tasmota (<code>Fade 1</code> and <code>Speed 2</code> for one second) and zigbee2mqtt (<code>transition</code> in the settings of the lamp) are set once in the lamp.</li>
     <li><a id="WallDisplay-attr-lampControl"></a>lampControl keys|sliders<br>What the page of such a lamp shows first. A key on the page changes it. Default: keys. Needs firmware 0.13.0.</li>
     <li><a id="WallDisplay-attr-theme"></a>theme dark|light|night|navy<br>Look of the pages, default dark. The reading themes lists what the firmware of the display contains, own ones are possible, too. Needs firmware 0.14.0.</li>
     <li><a id="WallDisplay-attr-themeColors"></a>themeColors &lt;name&gt;=#RRGGBB ...<br>Changes single colours of the theme, without a new firmware: <code>themeColors lamp=#FF8800 background=#101010</code><br>
@@ -1801,7 +1976,7 @@ attr MyLamp displayName Ceiling</pre>
     <li><a id="WallDisplay-attr-displayName"></a>displayName: label, <code>german|english</code> or one text, at most 20 characters. Default: alias.</li>
     <li><a id="WallDisplay-attr-displayOptions"></a>displayOptions: name=value, separated by spaces. Usually not necessary.
       <ul>
-        <li>type: hue, zigbee, wled, dimmer, nanoleaf, tasmota, tplink, switch, wfrac, shutter, somfy. Default: recognised.</li>
+        <li>type: hue, zigbee, wled, dimmer, nanoleaf, tasmota, tasmotalight, tplink, switch, wfrac, shutter, somfy. Default: recognised.</li>
         <li>order: number for the position in the room. field: name in the state. id: name in the command.</li>
         <li>members=a,b: this element shows and switches several devices. source=a: state and commands belong to another device.
             mirror=1: the device itself is switched along, e.g. a dummy.</li>
@@ -1811,8 +1986,8 @@ attr MyLamp displayName Ceiling</pre>
         <li>before="cancel x quiet|set y off": FHEM commands before every command.</li>
         <li>min, max, step, modes, fans: limits of an air conditioner.</li>
         <li>white=2700-5000: range of the white tone in kelvin, 0 = not offered. color=0: no colors. colors=FF0000,2700K: own keys for this lamp.
-            effects="Xmas tree,Warm White": only these effects of a Nanoleaf, in this order, 0 = none. Without it the first 12 are offered.
-            Default: recognised for hue, zigbee and devices with colorpicker,CT, colorpicker,RGB or colorpicker,HEX in setList.</li>
+            effects="Xmas tree,Warm White": only these effects of the lamp, in this order, 0 = none. Without it the first 12 are offered, of WLED 12 common ones.
+            fade=0: own time for the attribute fade. Default: recognised for hue, wled, Tasmota lamps, zigbee and devices with colorpicker,CT, colorpicker,RGB or colorpicker,HEX in setList.</li>
       </ul></li>
     <li><a id="WallDisplay-attr-displayMonitor"></a>displayMonitor: shows the device on the read-only page: <code>contact</code>, <code>motion</code>, <code>power</code> or <code>gate</code>, then options
       name="Haust&uuml;r|Front door", reading, timeReading, maxAge (seconds until grey), order, field, for gates closed and open (readings of the end switches).</li>
@@ -1920,6 +2095,8 @@ attr MyLamp displayName Decke</pre>
     <li><a id="WallDisplay-attr-colors"></a>colors &lt;Liste&gt;<br>Tasten auf der Seite von Lampen mit Wei&szlig;ton oder Farbe: bis zu 9 Farben als RRGGBB und bis zu 4 Wei&szlig;t&ouml;ne in Kelvin, mit Leerzeichen getrennt,
         z.B. <code>FF0000 FF7000 0028FF 2700K 4000K</code>. Vorgabe: neun g&auml;ngige Farben, Wei&szlig;t&ouml;ne &uuml;ber den Bereich der Lampe verteilt. Ein langer Druck auf eine Taste am Display speichert
         die gerade leuchtende Farbe in diesem Attribut, auch bei anderen Displays mit derselben Liste. Mit "Save config" bleibt sie nach einem Neustart erhalten. Braucht Firmware 0.13.0.</li>
+    <li><a id="WallDisplay-attr-fade"></a>fade &lt;Sekunden&gt;<br>In dieser Zeit &auml;ndern sich Lampen weich, 0 bis 10, z.B. 0.5. Vorgabe: 1. Hue und Nanoleaf bekommen sie mit dem Befehl. WLED &uuml;berblendet selbst und bekommt sie nur, wenn dieses Attribut gesetzt ist.
+        Tasmota (<code>Fade 1</code> und <code>Speed 2</code> f&uuml;r eine Sekunde) und zigbee2mqtt (<code>transition</code> in den Einstellungen der Lampe) stellt man einmal in der Lampe ein.</li>
     <li><a id="WallDisplay-attr-lampControl"></a>lampControl keys|sliders<br>Was die Seite einer solchen Lampe zuerst zeigt, Tasten oder Schieber. Eine Taste auf der Seite wechselt. Vorgabe: keys. Braucht Firmware 0.13.0.</li>
     <li><a id="WallDisplay-attr-theme"></a>theme dark|light|night|navy<br>Aussehen der Seiten, Vorgabe dark. Das Reading themes nennt, was die Firmware des Displays enth&auml;lt, auch eigene sind m&ouml;glich. Braucht Firmware 0.14.0.</li>
     <li><a id="WallDisplay-attr-themeColors"></a>themeColors &lt;Name&gt;=#RRGGBB ...<br>&Auml;ndert einzelne Farben des Themes, ohne neue Firmware: <code>themeColors lamp=#FF8800 background=#101010</code><br>
@@ -1936,7 +2113,7 @@ attr MyLamp displayName Decke</pre>
     <li><a id="WallDisplay-attr-displayName"></a>displayName: Beschriftung, <code>deutsch|englisch</code> oder ein Text, h&ouml;chstens 20 Zeichen. Ohne Angabe gilt der alias.</li>
     <li><a id="WallDisplay-attr-displayOptions"></a>displayOptions: Name=Wert, mit Leerzeichen getrennt. Meist nicht n&ouml;tig.
       <ul>
-        <li>type: hue, zigbee, wled, dimmer, nanoleaf, tasmota, tplink, switch, wfrac, shutter, somfy. Ohne Angabe wird die Art erkannt.</li>
+        <li>type: hue, zigbee, wled, dimmer, nanoleaf, tasmota, tasmotalight, tplink, switch, wfrac, shutter, somfy. Ohne Angabe wird die Art erkannt.</li>
         <li>order: Zahl f&uuml;r die Position im Raum. field: Name im Zustand. id: Name im Befehl.</li>
         <li>members=a,b: Das Element zeigt und schaltet mehrere Ger&auml;te. source=a: Zustand und Befehle geh&ouml;ren zu einem anderen Ger&auml;t.
             mirror=1: Das Ger&auml;t selbst wird mitgeschaltet, z.B. ein dummy.</li>
@@ -1946,8 +2123,8 @@ attr MyLamp displayName Decke</pre>
         <li>before="cancel x quiet|set y off": FHEM-Befehle vor jedem Befehl.</li>
         <li>min, max, step, modes, fans: Grenzen einer Klimaanlage.</li>
         <li>white=2700-5000: Bereich des Wei&szlig;tons in Kelvin, 0 = nicht anbieten. color=0: keine Farben. colors=FF0000,2700K: eigene Tasten f&uuml;r diese Lampe.
-            effects="Xmas tree,Warm White": nur diese Effekte eines Nanoleaf, in dieser Reihenfolge, 0 = keine. Ohne Angabe gibt es die ersten 12.
-            Vorgabe: erkannt bei hue, zigbee und Ger&auml;ten mit colorpicker,CT, colorpicker,RGB oder colorpicker,HEX im setList.</li>
+            effects="Xmas tree,Warm White": nur diese Effekte der Lampe, in dieser Reihenfolge, 0 = keine. Ohne Angabe gibt es die ersten 12, bei WLED 12 g&auml;ngige.
+            fade=0: eigene Zeit f&uuml;r das Attribut fade. Vorgabe: erkannt bei hue, wled, Tasmota-Lampen, zigbee und Ger&auml;ten mit colorpicker,CT, colorpicker,RGB oder colorpicker,HEX im setList.</li>
       </ul></li>
     <li><a id="WallDisplay-attr-displayMonitor"></a>displayMonitor: Zeigt das Ger&auml;t auf der reinen Anzeigeseite: <code>contact</code>, <code>motion</code>, <code>power</code> oder <code>gate</code>, danach Optionen
       name="Haust&uuml;r|Front door", reading, timeReading, maxAge (Sekunden, bis der Wert grau wird), order, field, bei Toren closed und open (Readings der Endschalter).</li>

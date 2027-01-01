@@ -182,6 +182,7 @@ In the input field of FHEMWEB simply use new lines instead of `\`. `get Panel ch
 | `themeColors`, optional | `<name>=#RRGGBB …` | `lamp=#FF8800` |
 | `colors`, optional | up to 9 colors and up to 4 whites | `FF0000 FF7000 2700K` |
 | `lampControl`, optional | `keys` or `sliders` | `sliders` |
+| `fade`, optional | time in which lamps change, in seconds | `1` |
 
 | Attribute of the device | Syntax | Example |
 |---|---|---|
@@ -265,7 +266,7 @@ Lamps that can change their white or their color get a page of their own. Tap th
 
 ![Page of a lamp with keys and sliders](../images/lamp-en.png)
 
-The display recognises what a Hue, Zigbee2MQTT or Nanoleaf lamp can do. WLED and Tasmota only have brightness for now. For a `dummy` or another device, `setList` needs commands like `ct:colorpicker,CT,154,1,500` and `rgb:colorpicker,RGB`. `get Panel check` shows the result, for example "white 2200-6500 K, color".
+The display recognises what a Hue, Zigbee2MQTT, WLED, Tasmota or Nanoleaf lamp can do. WLED needs the command `apiraw` in `setList`, Tasmota needs `pct`, `rgb` and `CT`, as in the templates of FHEM. WLED mixes whites from red, green and blue, so they differ from those of a white lamp. For a `dummy` or another device, `setList` needs commands like `ct:colorpicker,CT,154,1,500` and `rgb:colorpicker,RGB`. `get Panel check` shows the result, for example "white 2200-6500 K, color".
 
 The templates of FHEM for Zigbee2MQTT leave out `color_mode`. The module then guesses from hue and saturation whether a lamp shows white or a color, so a pale color may appear as white. To be exact, remove `color_mode:0` from the `jsonMap` of the lamp.
 
@@ -283,7 +284,23 @@ attr Panel lampControl sliders
 | Choose effects of a Nanoleaf | `attr Nanoleaf displayOptions effects="Xmas tree,Warm White"` |
 | Own colors for one lamp | `attr Sofa displayOptions colors=FF0000,00FF00,2700K` |
 | Other range of the white | `attr Sofa displayOptions white=2700-5000` |
+| Choose effects of WLED | `attr Shelf displayOptions effects="Rainbow,Pacifica,Fire 2012"` |
+| No fading for this lamp | `attr Sofa displayOptions fade=0` |
 | Hide colors or white | `attr Sofa displayOptions color=0 white=0` |
+
+**Fading:** Lamps change within 1 second, `attr Panel fade 2` changes that, `fade 0` switches it off. Hue and Nanoleaf get the time with the command, Nanoleaf only for the brightness. WLED fades by itself and gets it only if `fade` is set. Two kinds are set once in the lamp, which then applies to other switches, too:
+
+- Tasmota: `Fade 1` and `Speed 2` in the console, that is one second
+- Zigbee2MQTT: `transition` 1 in the settings of the lamp
+
+**Color cycles and other effects:** They are listed by name on the same page as the effects of a Nanoleaf.
+
+- Tasmota: color cycle and random colors
+- WLED: twelve common ones, `displayOptions effects` offers any other from the list of WLED
+- Hue: color cycle and what the lamp reports to the bridge, for example candle
+- Zigbee2MQTT: if `setList` has a command like `effect:colorloop,candle,stop_hue_effect`
+
+Needs firmware 0.16.0 and module 1.9.0. Tasmota and Hue are not tested with a real lamp yet.
 
 **Effects of a Nanoleaf:** A Nanoleaf (module `31_Aurora.pm`) offers white and color like any other lamp, and the effects stored on it. A lamp with effects has symbols at the top: a bulb for white, a palette for color, stars for effects. A tap on a name starts the effect, **More** turns the page, the running effect has a frame. Up to 12 effects fit, `displayOptions effects` chooses them. Other lamps get effects from `setList`, for example `effect:Candle#Light,Sunset`, where `#` stands for a space. Effect names with characters like `;` or `:` are left out, because FHEM reads them differently in a command. Without the module `98_AuroraEvents.pm` FHEM learns of an effect that was changed elsewhere only after up to five minutes. Needs firmware 0.16.0 and module 1.8.0.
 
