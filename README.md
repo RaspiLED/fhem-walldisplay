@@ -37,6 +37,7 @@ Next step: [install the firmware](docs/en/guide.md#3-install-the-firmware). The 
 - Switches that must not go off by accident, for example a 3D printer: off only with a long press
 - A read-only page for doors, gates, motion and power
 - Darkens or switches its light off after a while if you like, the first touch only wakes it
+- Four themes to choose from, light or dark, and every colour can be changed from FHEM
 - New firmware with one command from FHEM: `set Panel ota` fetches it from GitHub and sends it to the display over Wi-Fi, see the [guide](docs/en/guide.md#good-to-know)
 - Setup with a phone or over USB, without building the firmware
 - FHEM alone decides what is switched. Only devices with `displayRoom` are allowed, and `neverControl` also blocks gates for good

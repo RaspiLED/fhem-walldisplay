@@ -1,3 +1,4 @@
+2027-01-01 firmware 0.14.0, 98_WallDisplay.pm 1.6.0: themes dark, light, night and navy, attribute theme chooses one, themeColors changes single colours, own themes when building
 2027-01-01 firmware 0.13.0, 98_WallDisplay.pm 1.5.0: lamps with white tone and colors (Hue, zigbee2mqtt, dummies), keys and sliders, attributes colors and lampControl, displayOptions color, white and colors (not tested with real lamps yet)
 2027-01-01 WT32-SC01 Plus runs for a tester
 2027-01-01 firmware 0.12.0: board az-touch-d1-mini, wall housing AZ-Touch with a D1 mini (ESP8266), slim version (not tested on a real board yet)

@@ -10,10 +10,7 @@
 
 namespace rooms {
 
-// Colors of the page of a lamp. Collected here, so they can be exchanged in one place
-namespace ui {
-static const uint32_t TEXT = 0xFFFFFF, QUIET = 0xA0A0A0, KEY = 0x383838, ACTIVE = 0xFFC04D, ON_ACTIVE = 0x000000, TAB = 0x1E3A5F, TAB_OTHER = 0x202020, MARK = 0xFFFFFF, NO_COLOR = 0x555555;
-}
+static const uint32_t NO_COLOR = 0x555555;   // the lamp has not reported its color
 
 static const int MAX_COLORS = 9, MAX_WHITES = 4;
 enum LampMode { WHITE_MODE, COLOR_MODE };

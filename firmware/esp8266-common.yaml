@@ -6,7 +6,7 @@ esphome:
   friendly_name: ${friendly_name}
   name_add_mac_suffix: true
   libraries: ["knolleary/PubSubClient@2.8"]
-  includes: [parts/texts.h, parts/lamp.h, parts/settings.h, parts/touch_math.h, parts/pico_mqtt.h, parts/lite.h, parts/lite_setup.h]
+  includes: [parts/texts.h, parts/themes.h, parts/lamp.h, parts/settings.h, parts/touch_math.h, parts/pico_mqtt.h, parts/lite.h, parts/lite_setup.h]
   on_boot:
     - priority: 600
       then:
@@ -27,6 +27,7 @@ esphome:
         - lambda: lite_setup::start_touch(id(touch), false); lite_setup::start_wifi();
 
 packages:
+  themes: !include themes.yaml
   pages: !include lite-pages.yaml
 
 esp8266:

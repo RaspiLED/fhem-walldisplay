@@ -36,6 +36,7 @@ So geht es weiter: [Firmware aufspielen](docs/de/anleitung.md#3-firmware-aufspie
 - Schalter, die nicht aus Versehen ausgehen dürfen, zum Beispiel ein 3D-Drucker: aus nur mit langem Druck
 - Eine reine Anzeigeseite für Türen, Tore, Bewegung und Leistung
 - Dunkelt auf Wunsch nach einiger Zeit ab oder schaltet das Licht aus, die erste Berührung weckt es nur
+- Vier Themes zur Wahl, hell oder dunkel, und jede Farbe einzeln aus FHEM änderbar
 - Neue Firmware per Befehl aus FHEM: `set Panel ota` holt sie von GitHub und schickt sie über WLAN ans Display, siehe [Anleitung](docs/de/anleitung.md#gut-zu-wissen)
 - Einrichtung mit dem Handy oder über USB, ohne die Firmware selbst zu bauen
 - Allein FHEM entscheidet, was geschaltet wird. Erlaubt sind nur Geräte mit `displayRoom`, und `neverControl` sperrt zum Beispiel Tore dauerhaft

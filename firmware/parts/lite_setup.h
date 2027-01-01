@@ -69,7 +69,7 @@ static void apply(esphome::ESPHomeOTAComponent *ota) {
   auto &m = pico_mqtt::instance;
   m.configure(v[HOST], atoi(v[PORT].c_str()), v[USER], v[MQTT_PW], v[CLIENT], v[PREFIX]);
   m.set_callbacks([]() { lite::connected(); }, []() { lite::disconnected(); });
-  for (const char *s : {"/plan", "/plan/+", "/state/+", "/alive"}) m.subscribe(v[PREFIX] + s, [](const std::string &topic, const std::string &t) { lite::on_message(topic, t); });
+  for (const char *s : {"/plan", "/plan/+", "/state/+", "/alive", "/theme"}) m.subscribe(v[PREFIX] + s, [](const std::string &topic, const std::string &t) { lite::on_message(topic, t); });
   lite::prefix = v[PREFIX]; lite::home_name = v[HOME]; lite::lang = v[LANGUAGE] == "en" ? lite::EN : lite::DE;
   lite::publish = [](const std::string &topic, const std::string &t) { return pico_mqtt::instance.publish(topic, t); };
   lite::mqtt_connected = []() { return pico_mqtt::instance.is_connected(); };
@@ -207,16 +207,16 @@ static void draw(esphome::display::Display &it) {
   using namespace lite;
   if (step >= 0) {
     int x = step == 1 ? W - 1 - touch_setup::EDGE : touch_setup::EDGE, y = step == 2 ? H - 1 - touch_setup::EDGE : touch_setup::EDGE;
-    it.filled_rectangle(0, 0, W, H, Color(WHITE));
+    it.filled_rectangle(0, 0, W, H, Color(0xFFFFFF));
     it.filled_rectangle(x - 20, y - 1, 41, 3, Color(0xD02020)); it.filled_rectangle(x - 1, y - 20, 3, 41, Color(0xD02020));
     const char *t[] = {"Touch einrichten", "Kreuz antippen", "", "Touch setup", "Tap the cross"};
     for (int i = 0; i < 5; i++) it.print(W / 2, 110 + i * 22, fonts.text, Color(0), TextAlign::TOP_CENTER, t[i]);
     return;
   }
   if (!settings::configured()) {
-    it.print(W / 2, 30, fonts.title, Color(WHITE), TextAlign::TOP_CENTER, "Einrichten · Setup");
+    it.print(W / 2, 30, fonts.title, Color(0xFFFFFF), TextAlign::TOP_CENTER, "Einrichten · Setup");
     const char *t[] = {"Per USB am Computer:", "Over USB, on a computer:", "", "github.com/RaspiLED/", "fhem-walldisplay"};
-    for (int i = 0; i < 5; i++) it.print(W / 2, 90 + i * 24, fonts.text, Color(i > 2 ? AMBER : WHITE), TextAlign::TOP_CENTER, t[i]);
+    for (int i = 0; i < 5; i++) it.print(W / 2, 90 + i * 24, fonts.text, Color(i > 2 ? 0xFFC04D : 0xFFFFFF), TextAlign::TOP_CENTER, t[i]);
     return;
   }
   lite::draw(it);

@@ -1,0 +1,18 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# For the bedroom: warm and dark, without white, green and blue
+# Colours that are missing here are those of dark. What each one is for: parts/themes.h
+esphome:
+  on_boot:
+    - priority: 700
+      then:
+        - lambda: |-
+            static const themes::Theme theme{
+              .name = "night",
+              .background = 0x000000, .text = 0xE07A5F, .dim = 0xB0604C,
+              .key = 0x3A1A14, .key_text = 0xE07A5F,
+              .lamp = 0xC85028, .lamp_text = 0x000000,
+              .on = 0x7A2C16, .on_text = 0xFFB09C,
+              .nav = 0x7A3418, .nav_text = 0xFFB090,
+              .accent = 0xFF8A50, .good = 0xB08A40, .bad = 0xFF4030,
+            };
+            themes::add(theme);

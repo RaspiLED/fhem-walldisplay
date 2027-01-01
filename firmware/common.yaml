@@ -7,7 +7,7 @@ substitutions:
 esphome:
   name: ${device_name}
   friendly_name: ${friendly_name}
-  includes: [parts/texts.h, parts/lamp.h, parts/guest.h, parts/rooms.h, parts/self_test.h, parts/remote_test.h, parts/settings.h, parts/page.h, parts/portal.h, parts/usb.h]
+  includes: [parts/texts.h, parts/themes.h, parts/lamp.h, parts/guest.h, parts/rooms.h, parts/self_test.h, parts/remote_test.h, parts/settings.h, parts/page.h, parts/portal.h, parts/usb.h]
   on_boot:
     # Settings first, because the MQTT topics depend on them. Built-in values, replaced by those from the setup page
     - priority: 600
@@ -23,6 +23,7 @@ esphome:
             portal::apply(id(mqttc), id(updates));
 
 packages:
+  themes: !include themes.yaml
   pages: !include pages.yaml
 
 logger:

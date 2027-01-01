@@ -15,6 +15,7 @@
 #include "esphome/core/hal.h"
 #include "esphome/core/log.h"
 #include "texts.h"
+#include "themes.h"
 #include "lamp.h"
 
 namespace lite {
@@ -25,7 +26,7 @@ using esphome::display::Display;
 using esphome::display::TextAlign;
 
 static const char *const LOG = "lite";
-static const char *const FIRMWARE = "0.13.0";   // the same as in rooms.h
+static const char *const FIRMWARE = "0.14.0";   // the same as in rooms.h
 static const char *board = "";
 static const int VERSION = 3, MAX_FLOORS = 10, MAX_ROOMS = 24, MAX_PER_ROOM = 16, MAX_ELEMENTS = 128, MAX_BYTES = 2048, MIN_BLOCK = 2500;
 static const uint32_t PENDING_MS = 30000, COLLECT_MS = 1200, ALIVE_MS = 150000, HOLD_MS = 600;
@@ -126,12 +127,12 @@ static int tab = HOME, floor_ = -1, room = -1, page_nr = 0;   // floor_ -1: list
 enum { S_BRIGHT, S_HUE, S_SAT, S_TONE };
 struct LampPage { int e = -1, mode = COLOR_MODE, hue = 30, sat = 100, kelvin = 2700, bright = 50, sliding = -1, slot = -1; bool sliders = false; uint32_t until = 0; std::string save, again; };
 static LampPage shown;
-static uint32_t lamp_color(const Lamp &l) { return l.ct > 0 ? of_white(l.ct) : l.rgb >= 0 ? (uint32_t) l.rgb : ui::NO_COLOR; }
+static uint32_t lamp_color(const Lamp &l) { return l.ct > 0 ? of_white(l.ct) : l.rgb >= 0 ? (uint32_t) l.rgb : NO_COLOR; }
 static const std::vector<uint32_t> &lamp_colors(const Lamp &l) { return l.colors.empty() ? plan.colors : l.colors; }
 struct Fonts { BaseFont *text, *title, *clock, *big, *weather, *symbols, *keys; };
 static Fonts fonts;
 
-static const uint32_t WHITE = 0xFFFFFF, GREY = 0x909090, DARK = 0x383838, GREEN = 0x1B7F3A, AMBER = 0xFFC04D, BLUE = 0x1E3A5F, RED = 0xFF7060, LIGHT_GREEN = 0x5BD37A;
+using namespace themes;   // the roles of the colours
 static const int NAV = 280, TOP = 40, ROW = 60, LAMP_ROW = 80;   // key bar at the bottom, first line below the title, height of an element
 
 struct Finger { int x, y; };
@@ -140,14 +141,22 @@ struct Pass {
   Display *it; const Finger *finger;
   Action action = A_NONE; int arg = 0; const Finger *pressed = nullptr;
 
-  void text(int x, int y, BaseFont *f, uint32_t c, const std::string &t, TextAlign a = TextAlign::TOP_LEFT) { if (it) it->print(x, y, f, Color(c), a, t.c_str()); }
+  void text(int x, int y, BaseFont *f, Role c, const std::string &t, TextAlign a = TextAlign::TOP_LEFT) { if (it) it->print(x, y, f, Color(color(c)), a, t.c_str()); }
   static bool inside(const Finger *p, int x, int y, int w, int h) { return p && p->x >= x && p->x < x + w && p->y >= y && p->y < y + h; }
-  void key(int x, int y, int w, int h, uint32_t color, BaseFont *f, const std::string &t, Action a, int n, uint32_t ink = WHITE) {
+  void key(int x, int y, int w, int h, Role paper, BaseFont *f, const std::string &t, Action a, int n, Role ink = KEY_TEXT) {
     if (inside(finger, x, y, w, h)) { action = a; arg = n; }
     if (!it) return;
-    if (inside(pressed, x, y, w, h)) { color = WHITE; ink = 0; }
-    it->filled_rectangle(x, y, w, h, Color(color));
-    it->print(x + w / 2, y + h / 2, f, Color(ink), TextAlign::CENTER, t.c_str());
+    if (inside(pressed, x, y, w, h)) { paper = TEXT; ink = BACKGROUND; }
+    it->filled_rectangle(x, y, w, h, Color(color(paper)));
+    it->print(x + w / 2, y + h / 2, f, Color(color(ink)), TextAlign::CENTER, t.c_str());
+  }
+  // In the color of a lamp, never in one of the display itself
+  void lamp_key(int x, int y, int w, int h, uint32_t c, BaseFont *f, const std::string &t, Action a, int n) {
+    bool down = inside(pressed, x, y, w, h);
+    key(x, y, w, h, KEY, f, "", a, n);
+    if (!it || down) return;
+    it->filled_rectangle(x, y, w, h, Color(c));
+    it->print(x + w / 2, y + h / 2, f, Color(0), TextAlign::CENTER, t.c_str());
   }
   int width(const std::string &t, BaseFont *f) { int x, y, w, h; it->get_text_bounds(0, 0, t.c_str(), f, TextAlign::TOP_LEFT, &x, &y, &w, &h); return w; }
   // If it is too wide, the name is shortened, never the state
@@ -188,16 +197,16 @@ static void page_home(Pass &p) {
   if (!p.it) return;   // nothing to press here
   char b[8] = "--:--";
   if (now_ts > 0) snprintf(b, sizeof(b), "%02d:%02d", now_hour, now_minute);
-  p.text(W / 2, 4, fonts.clock, WHITE, b, TextAlign::TOP_CENTER);
-  p.text(W / 2, 64, fonts.text, WHITE, now_ts > 0 ? date(now_weekday, now_day, now_month) : text(T_WAIT_TIME), TextAlign::TOP_CENTER);
+  p.text(W / 2, 4, fonts.clock, TEXT, b, TextAlign::TOP_CENTER);
+  p.text(W / 2, 64, fonts.text, TEXT, now_ts > 0 ? date(now_weekday, now_day, now_month) : text(T_WAIT_TIME), TextAlign::TOP_CENTER);
   int y = 92;
   const char *icon = icon_of(weather);
   if (*icon || !std::isnan(outdoor)) {
-    if (*icon) p.text(68, y + 21, fonts.weather, WHITE, icon, TextAlign::CENTER);
-    if (!std::isnan(outdoor)) p.text(*icon ? 146 : W / 2, y + 21, fonts.big, WHITE, number(outdoor, 1) + "°", TextAlign::CENTER);
+    if (*icon) p.text(68, y + 21, fonts.weather, TEXT, icon, TextAlign::CENTER);
+    if (!std::isnan(outdoor)) p.text(*icon ? 146 : W / 2, y + 21, fonts.big, TEXT, number(outdoor, 1) + "°", TextAlign::CENTER);
     y += 48;
   }
-  if (!got_state) { p.text(W / 2, 200, fonts.text, GREY, std::string(text(T_WAIT_FOR)) + " " + home_name, TextAlign::CENTER); return; }
+  if (!got_state) { p.text(W / 2, 200, fonts.text, DIM, std::string(text(T_WAIT_FOR)) + " " + home_name, TextAlign::CENTER); return; }
   enum { LAMPS, DEVICES, SHUTTERS, CLIMATES, GROUPS };
   static const char *const ICON[GROUPS] = {"\uE0F0", "\uE63C", "\uEC12", "\uE1FF"};
   static const Text NONE_T[GROUPS] = {T_LIGHTS_OFF, T_DEVICES_OFF, T_SHUTTERS_CLOSED, T_CLIMATE_OFF}, ONE_T[GROUPS] = {T_LIGHT_ON, T_DEVICE_ON, T_SHUTTER_OPEN, T_CLIMATE_ON},
@@ -210,14 +219,14 @@ static void page_home(Pass &p) {
     int s = g != SHUTTERS ? x.on : x.move == 'X' ? -1 : x.on >= 0 ? x.on : x.pct >= 0 ? x.pct > 0 : -1;
     if (s < 0) unknown[g]++; else if (s == 1) on[g]++;
   }
-  auto line = [&](const char *i, bool active, uint32_t c, const std::string &t) {
+  auto line = [&](const char *i, bool active, Role c, const std::string &t) {
     if (y > NAV - 24) return;
-    p.text(10, y, fonts.symbols, active ? AMBER : GREY, i); p.text(42, y + 1, fonts.text, c, t); y += 26;
+    p.text(10, y, fonts.symbols, active ? ACCENT : DIM, i); p.text(42, y + 1, fonts.text, c, t); y += 26;
   };
   for (int g = 0; g < GROUPS; g++) {
     if (!total[g]) continue;
     bool open = !on[g] && unknown[g];
-    line(ICON[g], on[g] > 0, open ? GREY : WHITE,
+    line(ICON[g], on[g] > 0, open ? DIM : TEXT,
          open ? std::string(text(NAME_T[g])) + " ?" : on[g] > 1 ? std::to_string(on[g]) + " " + text(MANY_T[g]) : text(on[g] ? ONE_T[g] : NONE_T[g]));
   }
   // Doors and gates, open ones first, then power
@@ -225,14 +234,14 @@ static void page_home(Pass &p) {
     if (x.type != CONTACT && x.type != POWER) continue;
     bool open = x.type == CONTACT && (x.on == 1 || x.on == 3), old = stale(x) || (x.type == CONTACT ? x.on < 0 || x.on == 2 : std::isnan(x.value));
     if ((x.type == POWER ? 2 : open ? 0 : 1) != turn || y > NAV - 24) continue;
-    line(x.type == POWER ? "\uEA0B" : "\uEFFC", open && !old, old ? GREY : open ? AMBER : WHITE, p.fit(str(x.name), " " + state_text(x), W - 50));
+    line(x.type == POWER ? "\uEA0B" : "\uEFFC", open && !old, old ? DIM : open ? ACCENT : TEXT, p.fit(str(x.name), " " + state_text(x), W - 50));
   }
 }
 
 static void title(Pass &p, const std::string &t, bool back, int pages) {
-  p.text(W / 2, 20, fonts.title, WHITE, t, TextAlign::CENTER);
-  if (back) p.key(0, 0, 44, 36, 0, fonts.keys, "\uE5C4", A_BACK, 0);
-  if (pages > 1) p.key(W - 44, 0, 44, 36, 0, fonts.keys, "\uE5D3", A_PAGE, pages);
+  p.text(W / 2, 20, fonts.title, TEXT, t, TextAlign::CENTER);
+  if (back) p.key(0, 0, 44, 36, BACKGROUND, fonts.keys, "\uE5C4", A_BACK, 0, TEXT);
+  if (pages > 1) p.key(W - 44, 0, 44, 36, BACKGROUND, fonts.keys, "\uE5D3", A_PAGE, pages, TEXT);
 }
 
 static void page_list(Pass &p) {
@@ -240,7 +249,7 @@ static void page_list(Pass &p) {
   bool floors = floor_ < 0 && !plan.floors.empty();
   int n = 0, first = page_nr * PER_PAGE;
   auto entry = [&](const char *t, Action a, int i) {
-    if (n >= first && n < first + PER_PAGE) p.key(8, TOP + (n - first) * 47, W - 16, 42, DARK, fonts.text, t, a, i);
+    if (n >= first && n < first + PER_PAGE) p.key(8, TOP + (n - first) * 47, W - 16, 42, KEY, fonts.text, t, a, i);
     n++;
   };
   if (!plan.complete) {}
@@ -255,15 +264,15 @@ static void page_climate(Pass &p, int e, int y) {
   bool known = x.on == 0 || x.on == 1;
   int on = c.want_on >= 0 ? c.want_on : x.on, mode = c.want_mode >= 0 ? c.want_mode : c.mode, fan = c.want_fan >= 0 ? c.want_fan : c.fan, target = c.want_target >= 0 ? c.want_target : c.target;
   auto wait = [](int v) { return v >= 0 ? " …" : ""; };
-  p.key(8, y, W - 16, 40, on == 1 ? GREEN : DARK, fonts.text, p.fit(str(x.name), std::string(": ") + (on < 0 ? "?" : on == 2 ? text(T_OFFLINE) : text(on ? T_ON : T_OFF)) + wait(c.want_on), W - 30), A_POWER, e);
-  p.text(W / 2, y + 45, fonts.text, GREY, std::string(text(T_ROOM_TEMP)) + ": " + (known && !std::isnan(x.value) ? number(x.value, 1) + " °C" : "?"), TextAlign::TOP_CENTER);
-  p.key(8, y + 68, 64, 48, DARK, fonts.keys, "\uE15B", A_MINUS, e);
-  p.text(W / 2, y + 92, fonts.big, WHITE, known && target >= 0 ? number(target / 10.0f, 1) + "°" : "?", TextAlign::CENTER);
-  p.key(W - 72, y + 68, 64, 48, DARK, fonts.keys, "\uE145", A_PLUS, e);
+  p.key(8, y, W - 16, 40, on == 1 ? ON : KEY, fonts.text, p.fit(str(x.name), std::string(": ") + (on < 0 ? "?" : on == 2 ? text(T_OFFLINE) : text(on ? T_ON : T_OFF)) + wait(c.want_on), W - 30), A_POWER, e, on == 1 ? ON_TEXT : KEY_TEXT);
+  p.text(W / 2, y + 45, fonts.text, DIM, std::string(text(T_ROOM_TEMP)) + ": " + (known && !std::isnan(x.value) ? number(x.value, 1) + " °C" : "?"), TextAlign::TOP_CENTER);
+  p.key(8, y + 68, 64, 48, KEY, fonts.keys, "\uE15B", A_MINUS, e);
+  p.text(W / 2, y + 92, fonts.big, TEXT, known && target >= 0 ? number(target / 10.0f, 1) + "°" : "?", TextAlign::CENTER);
+  p.key(W - 72, y + 68, 64, 48, KEY, fonts.keys, "\uE145", A_PLUS, e);
   static const Text MODE_T[] = {T_AUTO, T_COOL, T_HEAT, T_DRY, T_FAN_ONLY};
-  p.key(8, y + 122, W - 16, 40, DARK, fonts.text, std::string(text(T_MODE)) + ": " + (known && mode >= 0 ? text(MODE_T[mode]) : "?") + wait(c.want_mode), A_MODE, e);
+  p.key(8, y + 122, W - 16, 40, KEY, fonts.text, std::string(text(T_MODE)) + ": " + (known && mode >= 0 ? text(MODE_T[mode]) : "?") + wait(c.want_mode), A_MODE, e);
   const char *f = known && fan >= 0 ? str(c.fans[fan]) : "?";
-  p.key(8, y + 168, W - 16, 40, DARK, fonts.text, std::string(text(T_FAN)) + ": " + (!strcmp(f, "auto") ? text(T_FAN_AUTO) : f) + wait(c.want_fan), A_FAN, e);
+  p.key(8, y + 168, W - 16, 40, KEY, fonts.text, std::string(text(T_FAN)) + ": " + (!strcmp(f, "auto") ? text(T_FAN_AUTO) : f) + wait(c.want_fan), A_FAN, e);
 }
 
 static void page_room(Pass &p, int r, bool back) {
@@ -279,24 +288,24 @@ static void page_room(Pass &p, int r, bool back) {
     if (nr != page_nr) continue;
     if (x.type == CLIMATE) { page_climate(p, e, top); continue; }
     if (is_readonly(x.type)) {
-      uint32_t c = stale(x) || (x.type == POWER ? std::isnan(x.value) : x.on < 0 || x.on == 2) ? GREY : x.type != POWER && x.on ? AMBER : WHITE;
+      Role c = stale(x) || (x.type == POWER ? std::isnan(x.value) : x.on < 0 || x.on == 2) ? DIM : x.type != POWER && x.on ? ACCENT : TEXT;
       if (!p.it) continue;
       std::string s = state_text(x); int w = p.width(s, fonts.text);
-      p.text(8, top + 6, fonts.text, GREY, p.fit(str(x.name), "", W - 26 - w)); p.text(W - 8 - w, top + 6, fonts.text, c, s);
+      p.text(8, top + 6, fonts.text, DIM, p.fit(str(x.name), "", W - 26 - w)); p.text(W - 8 - w, top + 6, fonts.text, c, s);
       continue;
     }
     bool on = !is_shutter(x.type) && x.on == 1;
     std::string t = p.fit(str(x.name), ": " + state_text(x), W - 20);
-    if (x.type == SWITCH || x.type == GUARDED) { p.key(8, top + 6, W - 16, 48, on ? GREEN : DARK, fonts.text, t, A_WIDE, e); continue; }
+    if (x.type == SWITCH || x.type == GUARDED) { p.key(8, top + 6, W - 16, 48, on ? ON : KEY, fonts.text, t, A_WIDE, e, on ? ON_TEXT : KEY_TEXT); continue; }
     if (x.colored >= 0) {   // the name is a key, it opens the page of the lamp
-      p.key(8, top, W - 16, 32, DARK, fonts.text, "", A_LAMP, e);
-      p.text(16, top + 16, fonts.text, WHITE, p.fit(str(x.name), ": " + state_text(x), W - 64), TextAlign::CENTER_LEFT);
+      p.key(8, top, W - 16, 32, KEY, fonts.text, "", A_LAMP, e);
+      p.text(16, top + 16, fonts.text, KEY_TEXT, p.fit(str(x.name), ": " + state_text(x), W - 64), TextAlign::CENTER_LEFT);
       if (p.it) p.it->filled_rectangle(W - 38, top + 5, 24, 22, Color(lamp_color(plan.lamps[x.colored])));
       top += 16;
-    } else p.text(8, top, fonts.text, WHITE, t);
-    p.key(8, top + 20, 70, 36, DARK, fonts.keys, "\uE316", A_UP, e);
-    p.key(85, top + 20, 70, 36, on ? AMBER : DARK, fonts.keys, is_shutter(x.type) ? "\uE047" : "\uE8AC", A_MIDDLE, e, on ? 0 : WHITE);
-    p.key(162, top + 20, 70, 36, DARK, fonts.keys, "\uE313", A_DOWN, e);
+    } else p.text(8, top, fonts.text, TEXT, t);
+    p.key(8, top + 20, 70, 36, KEY, fonts.keys, "\uE316", A_UP, e);
+    p.key(85, top + 20, 70, 36, on ? LAMP : KEY, fonts.keys, is_shutter(x.type) ? "\uE047" : "\uE8AC", A_MIDDLE, e, on ? LAMP_TEXT : KEY_TEXT);
+    p.key(162, top + 20, 70, 36, KEY, fonts.keys, "\uE313", A_DOWN, e);
   }
   title(p, r == plan.monitor ? text(T_MONITOR) : str(plan.rooms[r].name), back, nr + 1);
 }
@@ -315,39 +324,39 @@ static void page_lamp(Pass &p) {
   bool color = shown.mode == COLOR_MODE, on = x.on == 1;
   title(p, p.fit(str(x.name), ": " + state_text(x), W - 100), true, 1);
   if (shown.slot >= 0) {
-    p.text(W / 2, TOP + 16, fonts.text, ui::TEXT, text(T_SAVE_HERE), TextAlign::TOP_CENTER);
+    p.text(W / 2, TOP + 16, fonts.text, TEXT, text(T_SAVE_HERE), TextAlign::TOP_CENTER);
     if (p.it) p.it->filled_rectangle(X, TOP + 50, WIDE, 70, Color(lamp_color(l)));
-    p.key(X, TOP + 134, (WIDE - SPACE) / 2, 48, ui::TAB, fonts.text, text(T_YES), A_YES, 0);
-    p.key(X + (WIDE + SPACE) / 2, TOP + 134, (WIDE - SPACE) / 2, 48, ui::KEY, fonts.text, text(T_NO), A_NO, 0);
+    p.key(X, TOP + 134, (WIDE - SPACE) / 2, 48, themes::NAV, fonts.text, text(T_YES), A_YES, 0, NAV_TEXT);
+    p.key(X + (WIDE + SPACE) / 2, TOP + 134, (WIDE - SPACE) / 2, 48, KEY, fonts.text, text(T_NO), A_NO, 0);
     return;
   }
   const int tabs = WIDE - 46 - SPACE, each = l.color && l.max ? (tabs - SPACE) / 2 : tabs;
   int at = X;
   for (int m : {WHITE_MODE, COLOR_MODE}) if (m == WHITE_MODE ? l.max > 0 : l.color) {
-    p.key(at, TOP, each, 32, m == shown.mode ? ui::TAB : ui::TAB_OTHER, fonts.text, text(m == WHITE_MODE ? T_WHITE : T_COLOR), A_LAMP_MODE, m, m == shown.mode ? ui::TEXT : ui::QUIET);
+    p.key(at, TOP, each, 32, m == shown.mode ? themes::NAV : KEY, fonts.text, text(m == WHITE_MODE ? T_WHITE : T_COLOR), A_LAMP_MODE, m, m == shown.mode ? NAV_TEXT : KEY_TEXT);
     at += each + SPACE;
   }
-  p.key(W - 8 - 46, TOP, 46, 32, ui::KEY, fonts.symbols, shown.sliders ? "\uE5C3" : "\uE429", A_VIEW, 0);
-  p.key(shown.sliders ? X : X + KEY_W + SPACE, TOP + 36, shown.sliders ? WIDE : KEY_W, 36, on ? ui::ACTIVE : ui::KEY, fonts.keys, "\uE8AC", A_MIDDLE, e, on ? ui::ON_ACTIVE : ui::TEXT);
+  p.key(W - 8 - 46, TOP, 46, 32, KEY, fonts.symbols, shown.sliders ? "\uE5C3" : "\uE429", A_VIEW, 0);
+  p.key(shown.sliders ? X : X + KEY_W + SPACE, TOP + 36, shown.sliders ? WIDE : KEY_W, 36, on ? LAMP : KEY, fonts.keys, "\uE8AC", A_MIDDLE, e, on ? LAMP_TEXT : KEY_TEXT);
   if (!shown.sliders) {
-    p.key(X, TOP + 36, KEY_W, 36, ui::KEY, fonts.keys, "\uE316", A_UP, e);
-    p.key(X + 2 * (KEY_W + SPACE), TOP + 36, KEY_W, 36, ui::KEY, fonts.keys, "\uE313", A_DOWN, e);
+    p.key(X, TOP + 36, KEY_W, 36, KEY, fonts.keys, "\uE316", A_UP, e);
+    p.key(X + 2 * (KEY_W + SPACE), TOP + 36, KEY_W, 36, KEY, fonts.keys, "\uE313", A_DOWN, e);
     bool marked = false;
     auto frame = [&](bool yes, int x, int y, int w, int h) {   // around the color that shines
-      if (yes && !marked && p.it) for (int i = 0; i < 3; i++) p.it->rectangle(x + i, y + i, w - 2 * i, h - 2 * i, Color(ui::MARK));
+      if (yes && !marked && p.it) for (int i = 0; i < 3; i++) p.it->rectangle(x + i, y + i, w - 2 * i, h - 2 * i, Color(themes::color(TEXT)));
       marked = marked || yes;
     };
     if (color) {
       auto &c = lamp_colors(l); int rows = (c.size() + 2) / 3, h = rows ? std::min((LEFT - (rows - 1) * SPACE) / rows, 70) : 0;
       for (int i = 0; i < (int) c.size(); i++) {
         int kx = X + i % 3 * (KEY_W + SPACE), ky = AREA + i / 3 * (h + SPACE);
-        p.key(kx, ky, KEY_W, h, c[i], fonts.text, "", A_COLOR, i); frame(l.rgb >= 0 && same_color(l.rgb, c[i]), kx, ky, KEY_W, h);
+        p.lamp_key(kx, ky, KEY_W, h, c[i], fonts.text, "", A_COLOR, i); frame(l.rgb >= 0 && same_color(l.rgb, c[i]), kx, ky, KEY_W, h);
       }
     } else {
       int n = l.whites.size(), h = n ? std::min((LEFT - (n - 1) * SPACE) / n, 50) : 0;
       for (int i = 0; i < n; i++) {
         int ky = AREA + i * (h + SPACE);
-        p.key(X, ky, WIDE, h, of_white(l.whites[i]), fonts.text, std::to_string(l.whites[i]) + " K", A_WHITE, i, 0); frame(same_white(l.ct, l.whites[i]), X, ky, WIDE, h);
+        p.lamp_key(X, ky, WIDE, h, of_white(l.whites[i]), fonts.text, std::to_string(l.whites[i]) + " K", A_WHITE, i); frame(same_white(l.ct, l.whites[i]), X, ky, WIDE, h);
       }
     }
     return;
@@ -358,14 +367,14 @@ static void page_lamp(Pass &p) {
     y += LEFT / 3;
     if (Pass::inside(p.finger, X - 8, top - 4, WIDE + 16, h + 8)) { p.action = A_SLIDE; p.arg = nr; }
     if (!p.it) return;
-    p.text(X, top - 20, fonts.text, ui::QUIET, text(name)); p.text(X + WIDE, top - 20, fonts.text, ui::TEXT, value, TextAlign::TOP_RIGHT);
+    p.text(X, top - 20, fonts.text, DIM, text(name)); p.text(X + WIDE, top - 20, fonts.text, TEXT, value, TextAlign::TOP_RIGHT);
     int knob = lroundf(place * (WIDE - 8));
-    if (nr == S_BRIGHT) { p.it->filled_rectangle(X, top, WIDE, h, Color(ui::KEY)); p.it->filled_rectangle(X, top, knob + 4, h, Color(ui::ACTIVE)); }
+    if (nr == S_BRIGHT) { p.it->filled_rectangle(X, top, WIDE, h, Color(themes::color(KEY))); p.it->filled_rectangle(X, top, knob + 4, h, Color(themes::color(LAMP))); }
     else for (int i = 0; i < WIDE; i += STEP) {
       float f = (float) i / (WIDE - STEP);
       p.it->filled_rectangle(X + i, top, STEP, h, Color(nr == S_HUE ? from_hue(lroundf(f * 359), 100) : nr == S_SAT ? from_hue(shown.hue, lroundf(f * 100)) : of_white(white_at(f, l.min, l.max))));
     }
-    p.it->rectangle(X + knob - 1, top - 1, 10, h + 2, Color(0)); p.it->rectangle(X + knob, top, 8, h, Color(ui::MARK)); p.it->rectangle(X + knob + 1, top + 1, 6, h - 2, Color(ui::MARK));
+    p.it->rectangle(X + knob - 1, top - 1, 10, h + 2, Color(0)); p.it->rectangle(X + knob, top, 8, h, Color(0xFFFFFF)); p.it->rectangle(X + knob + 1, top + 1, 6, h - 2, Color(0xFFFFFF));
   };
   slider(S_BRIGHT, T_BRIGHTNESS, percent(shown.bright), shown.bright / 100.0f);
   if (!color) { slider(S_TONE, T_TONE, std::to_string(shown.kelvin) + " K", white_place(shown.kelvin, l.min, l.max)); return; }
@@ -376,7 +385,7 @@ static void page_lamp(Pass &p) {
 static void page_status(Pass &p) {
   title(p, "Status", false, 1);
   int y = TOP + 6;
-  auto line = [&](const std::string &name, bool ok, const std::string &t) { p.text(8, y, fonts.text, ok ? LIGHT_GREEN : RED, name + ": " + t); y += 28; };
+  auto line = [&](const std::string &name, bool ok, const std::string &t) { p.text(8, y, fonts.text, ok ? GOOD : BAD, name + ": " + t); y += 28; };
   bool m = mqtt_connected(), home = m && last_alive && esphome::millis() - last_alive < ALIVE_MS;
   line("IP", wifi_ok, wifi_ok ? ip : "-");
   line(text(T_WIFI), wifi_ok, wifi_ok ? std::to_string(rssi) + " dBm" : text(T_DISCONNECTED));
@@ -397,7 +406,7 @@ static void page(Pass &p) {
   static const char *const ICON[] = {"\uE88A", "\uE241", "\uE8F4", "\uE88E"};   // home, list, eye, info
   bool watch = plan.complete && plan.monitor >= 0;
   int n = watch ? 4 : 3, i = 0;
-  for (int t = HOME; t <= STATUS; t++) if (t != WATCH || watch) { p.key(i * W / n, NAV + 2, W / n - 1, H - NAV - 2, t == tab ? BLUE : 0x181818, fonts.keys, ICON[t], A_TAB, t); i++; }
+  for (int t = HOME; t <= STATUS; t++) if (t != WATCH || watch) { p.key(i * W / n, NAV + 2, W / n - 1, H - NAV - 2, t == tab ? themes::NAV : BACKGROUND, fonts.keys, ICON[t], A_TAB, t, t == tab ? NAV_TEXT : TEXT); i++; }
 }
 
 // ---------- Touch ----------
@@ -713,6 +722,7 @@ static void on_message(const std::string &topic, const std::string &t) {
       request("state");
     }
   } else if (rest.rfind("state/", 0) == 0) on_state(rest.substr(6), t);
+  else if (rest == "theme") { if (t.size() <= 1000 && themes::read(t)) { dirty = true; info_due = true; } }
   else if (rest == "alive") last_alive = esphome::millis() | 1;
   if (!bad.empty()) drop_plan(bad);
 }
@@ -750,7 +760,7 @@ static void tick(int64_t ts, int hour, int minute, int weekday, int day, int mon
   if (plan.dim_after && !dimmed && !down && now - last_touch >= (uint32_t) plan.dim_after * 1000) { dimmed = true; backlight(plan.dim_to); }
   if (info_due && !ip.empty() && mqtt_connected()) {
     info_due = false;
-    publish(prefix + "/info", "{\"ip\":\"" + ip + "\",\"version\":\"" + FIRMWARE + "\",\"board\":\"" + board + "\",\"debug\":false,\"minutes_left\":0}");
+    publish(prefix + "/info", "{\"ip\":\"" + ip + "\",\"version\":\"" + FIRMWARE + "\",\"board\":\"" + board + "\",\"debug\":false,\"minutes_left\":0,\"theme\":\"" + themes::now.name + "\",\"themes\":\"" + themes::names() + "\"}");
   }
   if (incoming_since && now - incoming_since >= 15000) {
     if (++attempts > 3) { drop_plan("incomplete"); return; }
@@ -759,6 +769,7 @@ static void tick(int64_t ts, int hour, int minute, int weekday, int day, int mon
 }
 
 static void draw(Display &it) {
+  it.fill(Color(color(BACKGROUND)));
   Pass p{&it, nullptr};
   if (down && !only_wakes) p.pressed = &down_at;
   page(p);

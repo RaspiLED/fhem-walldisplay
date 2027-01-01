@@ -1,4 +1,4 @@
-# Turns the page. Variable: color
+# Turns the page
 button:
   align: TOP_LEFT
   # large touch area down to below the title
@@ -9,4 +9,4 @@ button:
   shadow_width: 0
   on_short_click:
     - script.execute: {id: turn_page, by: -1}
-  widgets: [{label: {align: LEFT_MID, text: "\uF053", text_font: "montserrat_${(20 * zoom) | round | int}", text_color: "${color}"}}]
+  widgets: [{label: {align: LEFT_MID, text: "\uF053", text_font: "montserrat_${(20 * zoom) | round | int}"}}]

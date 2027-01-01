@@ -27,10 +27,12 @@ use HttpUtils;
 
 our (%defs, %attr, %modules, $init_done, $unicodeEncoding, $readingFnAttributes);
 
-my $WallDisplay_Version  = "1.5.0";
+my $WallDisplay_Version  = "1.6.0";
 my $WallDisplay_Protocol = 3;
 my $WallDisplay_MaxBytes = 2048;
 my $WallDisplay_Repo     = "RaspiLED/fhem-walldisplay";   # the only source of set ota
+# What a theme gives a colour to, the same names as in firmware/parts/themes.h
+my @WallDisplay_ThemeColors   = qw(background text dim key key_text lamp lamp_text on on_text nav nav_text accent good bad);
 my @WallDisplay_DevAttr  = ("displayRoom", "displayName", "displayOptions:textField-long", "displayMonitor:textField-long");
 
 # class: order on the display. dim: brightness is shown and can be set.
@@ -58,7 +60,7 @@ sub WallDisplay_Initialize {
   $hash->{GetFn}    = "WallDisplay_Get";
   $hash->{AttrFn}   = "WallDisplay_Attr";
   $hash->{NotifyFn} = "WallDisplay_Notify";
-  $hash->{AttrList} = "disable:0,1 floors:textField-long rooms:textField-long language:de,en dim colors:textField-long lampControl:keys,sliders weatherDevice outdoorTemp neverControl "
+  $hash->{AttrList} = "disable:0,1 floors:textField-long rooms:textField-long language:de,en dim colors:textField-long lampControl:keys,sliders theme:dark,light,night,navy themeColors:textField-long weatherDevice outdoorTemp neverControl "
                     . $readingFnAttributes;
   return;
 }
@@ -116,11 +118,16 @@ sub WallDisplay_Attr {
       return "colors: $err" if $err;
     } elsif ($a eq "lampControl") {
       return "lampControl: keys or sliders" if $v !~ /^(?:keys|sliders)$/;
+    } elsif ($a eq "theme") {
+      return "theme: name of a theme (a-z, 0-9, _, at most 16 characters)" if $v !~ /^[a-z0-9_]{1,16}\z/;
+    } elsif ($a eq "themeColors") {
+      my (undef, $err) = WallDisplay_ThemeColors($v);
+      return $err if $err;
     } elsif ($a eq "neverControl") {
       return "neverControl: invalid regular expression" if !defined(eval { qr/^(?:$v)$/ });
     }
   }
-  WallDisplay_Later($hash) if $init_done && $a =~ /^(?:disable|floors|rooms|language|dim|colors|lampControl|weatherDevice|outdoorTemp|neverControl)$/;
+  WallDisplay_Later($hash) if $init_done && $a =~ /^(?:disable|floors|rooms|language|dim|colors|lampControl|theme|themeColors|weatherDevice|outdoorTemp|neverControl)$/;
   return;
 }
 
@@ -325,6 +332,28 @@ sub WallDisplay_LampValue {
   return $e->{white} && $v =~ /^[0-9]{4,5}\z/a && $v >= $e->{white}[0] && $v <= $e->{white}[1];
 }
 
+# "lamp=#FF8800 background=#101010" => ({lamp => "#FF8800", ...}, undef) or (undef, reason)
+sub WallDisplay_ThemeColors {
+  my ($v) = @_;
+  my %c;
+  foreach my $x (grep { $_ ne "" && $_ ne "\\" } split(/[\s,]+/, $v // "")) {
+    return (undef, "themeColors: \"$x\" is not <name>=#RRGGBB") if $x !~ /^([a-z_]+)=#?([0-9A-Fa-f]{6})\z/;
+    my ($n, $rgb) = ($1, "#" . uc($2));
+    return (undef, "themeColors: unknown name $n, possible are @WallDisplay_ThemeColors") if !grep { $_ eq $n } @WallDisplay_ThemeColors;
+    $c{$n} = $rgb;
+  }
+  return (\%c, undef);
+}
+
+# Message with the colours of the display
+sub WallDisplay_Theme {
+  my ($hash) = @_;
+  my $name = $hash->{NAME};
+  my ($c) = WallDisplay_ThemeColors(AttrVal($name, "themeColors", ""));
+  $c //= {};
+  return sprintf('{"name":"%s","colors":{%s}}', AttrVal($name, "theme", "dark"), join(",", map { qq("$_":"$c->{$_}") } sort keys %$c));
+}
+
 # Text as characters, independent of the encoding FHEM uses internally
 sub WallDisplay_Chars { my ($s) = @_; return $unicodeEncoding ? $s : Encode::decode("UTF-8", $s); }
 
@@ -470,6 +499,12 @@ sub WallDisplay_Build {
   my %floor = map { $_->{id} => 1 } @$floors;
   push @p, map { "rooms: floor $_->{floor} of $_->{id} is missing in floors" } grep { !$flat && !$floor{$_->{floor}} } @$rooms;
   push @p, "rooms without floors need firmware 0.10.0 on the display" if $flat && @$rooms && WallDisplay_Older(ReadingsVal($hash->{TRANSPORT}, "info_version", ""), 0, 10);
+  if (AttrVal($name, "theme", "") ne "" || AttrVal($name, "themeColors", "") ne "") {
+    my $theme = AttrVal($name, "theme", "dark");
+    my @has   = split(/,/, ReadingsVal($hash->{TRANSPORT}, "info_themes", ""));
+    if (WallDisplay_Older(ReadingsVal($hash->{TRANSPORT}, "info_version", ""), 0, 14)) { push @p, "theme and themeColors need firmware 0.14.0 on the display"; }
+    elsif (@has && !grep { $_ eq $theme } @has) { push @p, "theme $theme is not in the firmware of the display, it has " . join(", ", @has) . ". It shows dark"; }
+  }
   $c{rooms} = [grep { $flat || $floor{$_->{floor}} } @$rooms];
   my %room  = map { $_->{id} => [] } @{$c{rooms}};
   my $never = AttrVal($name, "neverControl", "");
@@ -783,6 +818,11 @@ sub WallDisplay_SendState {
 sub WallDisplay_SendAll {
   my ($hash, $plan) = @_;
   my $c = $hash->{helper}{c};
+  my $theme = WallDisplay_Theme($hash);
+  if ($plan || $theme ne ($hash->{helper}{sentTheme} // "")) {
+    WallDisplay_Send($hash, "theme", $theme);
+    $hash->{helper}{sentTheme} = $theme;
+  }
   return if !$c || $c->{unusable};
   if ($plan || $c->{rev} ne ($hash->{helper}{sentRev} // "")) {
     WallDisplay_Send($hash, @$_) foreach @{$c->{plan}};
@@ -839,9 +879,12 @@ sub WallDisplay_State {
   my $s = IsDisabled($name) ? "disabled" : ReadingsVal($io, "status", "unknown");
   $s .= ", configuration error" if $hash->{helper}{c} && $hash->{helper}{c}{unusable};
   WallDisplay_Later($hash) if $init_done && ReadingsVal($name, "firmware", "?") ne ReadingsVal($io, "info_version", "?");   # get check looks at it
+  my $themes = ReadingsVal($io, "info_themes", "");
+  WallDisplay_Later($hash) if $init_done && $themes ne ReadingsVal($name, "themes", "");
   readingsBeginUpdate($hash);
   readingsBulkUpdateIfChanged($hash, "ip", ReadingsVal($io, "info_ip", "?"));
   readingsBulkUpdateIfChanged($hash, "firmware", ReadingsVal($io, "info_version", "?"));
+  readingsBulkUpdateIfChanged($hash, "themes", $themes) if $themes ne "" || ReadingsVal($name, "themes", "") ne "";
   readingsBulkUpdateIfChanged($hash, "debug", $debug);
   readingsBulkUpdateIfChanged($hash, "debugMinutesLeft", $debug eq "on" ? ReadingsVal($io, "info_minutes_left", 0) : 0);
   readingsBulkUpdateIfChanged($hash, "state", $s);
@@ -857,7 +900,7 @@ sub WallDisplay_Notify {
   if ($n eq "global") {
     foreach my $ev (@$events) {
       next if !defined($ev);
-      if ($ev =~ /^(?:INITIALIZED|REREADCFG)$/) { delete $hash->{helper}{sentRev}; WallDisplay_Later($hash); }
+      if ($ev =~ /^(?:INITIALIZED|REREADCFG)$/) { delete $hash->{helper}{sentRev}; delete $hash->{helper}{sentTheme}; WallDisplay_Later($hash); }
       elsif (!$init_done) { next; }
       elsif ($ev =~ /^(?:ATTR|DELETEATTR) \S+ (?:display(?:Room|Name|Options|Monitor)|alias|model|subType|setList|readingList)\b/) { WallDisplay_Later($hash); }
       elsif ($ev =~ /^(?:DEFINED|MODIFIED|DELETED|RENAMED) (\S+)(?: (\S+))?/) {
@@ -1535,6 +1578,9 @@ attr MyLamp displayName Ceiling</pre>
         e.g. <code>FF0000 FF7000 0028FF 2700K 4000K</code>. Default: nine common colors, whites spread over the range of the lamp. A long press on a key on the display saves the color
         shown there in this attribute, also for other displays with the same list. "Save config" keeps it after a restart. Needs firmware 0.13.0.</li>
     <li><a id="WallDisplay-attr-lampControl"></a>lampControl keys|sliders<br>What the page of such a lamp shows first. A key on the page changes it. Default: keys. Needs firmware 0.13.0.</li>
+    <li><a id="WallDisplay-attr-theme"></a>theme dark|light|night|navy<br>Look of the pages, default dark. The reading themes lists what the firmware of the display contains, own ones are possible, too. Needs firmware 0.14.0.</li>
+    <li><a id="WallDisplay-attr-themeColors"></a>themeColors &lt;name&gt;=#RRGGBB ...<br>Changes single colours of the theme, without a new firmware: <code>themeColors lamp=#FF8800 background=#101010</code><br>
+        Names: background, text, dim (less important text), key, key_text, lamp, lamp_text (key of a lamp that is on), on, on_text (other devices that are on), nav, nav_text (keys to other pages), accent (open doors, symbols), good, bad (status page). Needs firmware 0.14.0.</li>
     <li><a id="WallDisplay-attr-weatherDevice"></a>weatherDevice<br>A DWD_OpenData device with hourly forecast (ww, Neff, SunUp, TTT).</li>
     <li><a id="WallDisplay-attr-outdoorTemp"></a>outdoorTemp<br>List of <code>device:reading</code>, only values of the last 30 minutes count. If a device has the reading power with the value off, it is preferred.</li>
     <li><a id="WallDisplay-attr-neverControl"></a>neverControl<br>Regular expression with devices that must never be controlled, e.g. gates. Such a device is refused even with displayRoom.</li>
@@ -1656,6 +1702,9 @@ attr MyLamp displayName Decke</pre>
         z.B. <code>FF0000 FF7000 0028FF 2700K 4000K</code>. Vorgabe: neun g&auml;ngige Farben, Wei&szlig;t&ouml;ne &uuml;ber den Bereich der Lampe verteilt. Ein langer Druck auf eine Taste am Display speichert
         die gerade leuchtende Farbe in diesem Attribut, auch bei anderen Displays mit derselben Liste. Mit "Save config" bleibt sie nach einem Neustart erhalten. Braucht Firmware 0.13.0.</li>
     <li><a id="WallDisplay-attr-lampControl"></a>lampControl keys|sliders<br>Was die Seite einer solchen Lampe zuerst zeigt, Tasten oder Schieber. Eine Taste auf der Seite wechselt. Vorgabe: keys. Braucht Firmware 0.13.0.</li>
+    <li><a id="WallDisplay-attr-theme"></a>theme dark|light|night|navy<br>Aussehen der Seiten, Vorgabe dark. Das Reading themes nennt, was die Firmware des Displays enth&auml;lt, auch eigene sind m&ouml;glich. Braucht Firmware 0.14.0.</li>
+    <li><a id="WallDisplay-attr-themeColors"></a>themeColors &lt;Name&gt;=#RRGGBB ...<br>&Auml;ndert einzelne Farben des Themes, ohne neue Firmware: <code>themeColors lamp=#FF8800 background=#101010</code><br>
+        Namen: background (Hintergrund), text, dim (unwichtigerer Text), key, key_text (Taste), lamp, lamp_text (Taste einer Lampe, die an ist), on, on_text (andere Ger&auml;te, die an sind), nav, nav_text (Tasten zu anderen Seiten), accent (offene T&uuml;ren, Symbole), good, bad (Statusseite). Braucht Firmware 0.14.0.</li>
     <li><a id="WallDisplay-attr-weatherDevice"></a>weatherDevice<br>Ein DWD_OpenData-Ger&auml;t mit st&uuml;ndlicher Vorhersage (ww, Neff, SunUp, TTT).</li>
     <li><a id="WallDisplay-attr-outdoorTemp"></a>outdoorTemp<br>Liste aus <code>Ger&auml;t:Reading</code>, nur Werte der letzten 30 Minuten z&auml;hlen. Hat ein Ger&auml;t das Reading power mit dem Wert off, wird es bevorzugt.</li>
     <li><a id="WallDisplay-attr-neverControl"></a>neverControl<br>Regul&auml;rer Ausdruck mit Ger&auml;ten, die nie geschaltet werden d&uuml;rfen, z.B. Tore. Sie werden auch mit displayRoom abgelehnt.</li>

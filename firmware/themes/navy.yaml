@@ -1,0 +1,14 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# White on dark blue
+# Colours that are missing here are those of dark. What each one is for: parts/themes.h
+esphome:
+  on_boot:
+    - priority: 700
+      then:
+        - lambda: |-
+            static const themes::Theme theme{
+              .name = "navy",
+              .background = 0x000B40, .dim = 0xA9B8E0,
+              .key = 0x204880, .nav = 0x3A66C0,
+            };
+            themes::add(theme);

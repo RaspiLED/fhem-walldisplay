@@ -139,7 +139,7 @@ lvgl:
   default_font: font_text
   pages:
     - id: main_page
-      bg_color: 0x000000
+      bg_color: 0x000000   # the colours of the pages come from parts/themes.h
       scrollable: false
       widgets:
         # Tile view: the page follows the finger. If a swipe starts on a key, LVGL cancels the key press,
@@ -177,8 +177,8 @@ lvgl:
                       scrollable: false
                       on_short_click:
                         - script.execute: {id: turn_page, by: 1}
-                  - !include {file: parts/arrow-left.yaml, vars: {color: "0xFFFFFF"}}
-                  - !include {file: parts/arrow-right.yaml, vars: {color: "0xFFFFFF"}}
+                  - !include {file: parts/arrow-left.yaml}
+                  - !include {file: parts/arrow-right.yaml}
               # The content of these tiles comes from parts/rooms.h
               - id: t_list
                 row: 0
@@ -187,8 +187,8 @@ lvgl:
                 bg_color: 0x000000
                 bg_opa: COVER
                 widgets:
-                  - !include {file: parts/arrow-left.yaml, vars: {color: "0xFFFFFF"}}
-                  - !include {file: parts/arrow-right.yaml, vars: {color: "0xFFFFFF"}}
+                  - !include {file: parts/arrow-left.yaml}
+                  - !include {file: parts/arrow-right.yaml}
               # lies below the list of rooms and is only reached from there
               - id: t_room
                 row: 1
@@ -197,8 +197,8 @@ lvgl:
                 bg_color: 0x000000
                 bg_opa: COVER
                 widgets:
-                  - !include {file: parts/arrow-left.yaml, vars: {color: "0xFFFFFF"}}
-                  - !include {file: parts/arrow-right.yaml, vars: {color: "0xFFFFFF"}}
+                  - !include {file: parts/arrow-left.yaml}
+                  - !include {file: parts/arrow-right.yaml}
               - id: t_watch
                 row: 0
                 column: 2
@@ -206,8 +206,8 @@ lvgl:
                 bg_color: 0x000000
                 bg_opa: COVER
                 widgets:
-                  - !include {file: parts/arrow-left.yaml, vars: {color: "0xFFFFFF"}}
-                  - !include {file: parts/arrow-right.yaml, vars: {color: "0xFFFFFF"}}
+                  - !include {file: parts/arrow-left.yaml}
+                  - !include {file: parts/arrow-right.yaml}
               - id: t_status
                 row: 0
                 column: 3
@@ -215,6 +215,6 @@ lvgl:
                 bg_color: 0x000000
                 bg_opa: COVER
                 widgets:
-                  - label: {id: guest_until, text: "", text_color: 0xA0A0A0}
-                  - !include {file: parts/arrow-left.yaml, vars: {color: "0xFFFFFF"}}
-                  - !include {file: parts/arrow-right.yaml, vars: {color: "0xFFFFFF"}}
+                  - label: {id: guest_until, text: ""}
+                  - !include {file: parts/arrow-left.yaml}
+                  - !include {file: parts/arrow-right.yaml}

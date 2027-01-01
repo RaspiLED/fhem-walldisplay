@@ -1,0 +1,7 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Themes in the firmware. A line with # in front stays out of it. dark is always there, see parts/themes.h.
+# Own theme: copy a file in themes/, change name and colours, add a line here. FHEM chooses with: attr <name> theme <theme>
+packages:
+  light: !include themes/light.yaml
+  night: !include themes/night.yaml
+  navy: !include themes/navy.yaml

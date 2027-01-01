@@ -11,6 +11,7 @@ The display knows no rooms. It receives a **plan** (floors, rooms, elements), bu
 | `<p>/plan/<room>` | home to display | elements of one room, one message per room |
 | `<p>/state/<room>` | home to display | states of one room |
 | `<p>/state/weather` | home to display | weather for the home page |
+| `<p>/theme` | home to display | colours of the pages, see below. Since firmware 0.14.0 |
 | `<p>/alive` | home to display | sign of life, any content, every 60 seconds |
 | `<p>/command` | display to home | list of commands |
 | `<p>/info` | display to home | address, firmware version, debug state, see below |
@@ -19,7 +20,7 @@ The display knows no rooms. It receives a **plan** (floors, rooms, elements), bu
 | `<p>/test_report` | display to home | results of the self test |
 | `<p>/status` | display to home | `online` / `offline` (last will) |
 
-Nothing has to be retained. Order after `hello` = `all`: overview, all rooms of the plan, then all states, weather and one `alive`. If the plan changes, the home sends it again on its own. States are sent on every change.
+Nothing has to be retained. Order after `hello` = `all`: theme, overview, all rooms of the plan, then all states, weather and one `alive`. If the plan changes, the home sends it again on its own. States are sent on every change.
 
 ## Plan
 
@@ -62,6 +63,14 @@ Nothing has to be retained. Order after `hello` = `all`: overview, all rooms of 
 | `max_age` | read-only types: seconds after which a value is shown in grey. Optional, 0 or missing: never |
 
 Limits: 10 floors, 24 rooms, 16 elements per room, 128 elements in total. The order in the plan is the order on the display: lights and switches, then climate, then shutters. Climate and shutters start a page of their own.
+
+## Theme
+
+`<p>/theme`
+```json
+{"name":"light","colors":{"lamp":"#FF8800","background":"#101010"}}
+```
+At most 1000 bytes, both fields are optional. Without `name` or with an unknown one it is `dark`. `colors` changes single colours of the theme, always as `#RRGGBB`: `background`, `text`, `dim`, `key`, `key_text`, `lamp`, `lamp_text`, `on`, `on_text`, `nav`, `nav_text`, `accent`, `good`, `bad`, see `firmware/parts/themes.h`. Unknown names and wrong values are ignored. The display changes at once. The ESP32 stores the theme, the other chips get it after every start. It has nothing to do with the plan or its `rev`.
 
 ## Types and states
 
@@ -140,9 +149,9 @@ Optional and compiled in only if the configuration allows it (`remote_test`). Al
 
 `<p>/info`, sent after connecting, on every change and once a minute while debug is on
 ```json
-{"ip":"192.0.2.10","version":"0.11.0","board":"waveshare-esp32-c6-touch-lcd-1.47","debug":true,"minutes_left":15}
+{"ip":"192.0.2.10","version":"0.11.0","board":"waveshare-esp32-c6-touch-lcd-1.47","debug":true,"minutes_left":15,"theme":"light","themes":"dark,light,night,navy"}
 ```
-`board` is the name of the board file, since firmware 0.11.0. FHEM uses it to pick the right file for an update.
+`theme` is the active theme, `themes` lists those in the firmware, both since firmware 0.14.0. `board` is the name of the board file, since firmware 0.11.0. FHEM uses it to pick the right file for an update.
 
 The test program reads the address from here and fetches the pictures itself. The display never sends anything to an address it was given from outside.
 

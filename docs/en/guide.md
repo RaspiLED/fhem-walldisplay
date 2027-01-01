@@ -147,6 +147,8 @@ Later versions are installed over Wi-Fi. Leave the display alone for about 90 se
 
 A firmware you built yourself has the setup page too. What is saved there counts before the built-in values, until you erase everything there.
 
+**Themes:** `themes.yaml` has one line per theme. With `#` in front it stays out of the display, `dark` is always there. For a theme of your own copy a file in `themes/`, change name and colours and add it to `themes.yaml`. Colours that are missing in it are those of `dark`. Note: `set Panel ota` installs the ready-made firmware, your own themes are gone afterwards.
+
 **Guest Wi-Fi:** `guest_wifi_passwords` is empty (no QR code), `"*=password"` (always the same) or a list with one password per month: `"2027-01=password1;2027-02=password2;"`. Anyone in front of the display can read the password.
 
 ## 4. Rooms and devices
@@ -172,6 +174,8 @@ In the input field of FHEMWEB simply use new lines instead of `\`. `get Panel ch
 | `rooms` with floors | `<id> <id of the floor> <name>` | `kitchen ground Kitchen` |
 | `floors`, optional | `<id> <name>` | `ground Ground floor` |
 | `dim`, optional | `<seconds> [<percent>]` | `60 10` |
+| `theme`, optional | `<name>` | `light` |
+| `themeColors`, optional | `<name>=#RRGGBB …` | `lamp=#FF8800` |
 | `colors`, optional | up to 9 colors and up to 4 whites | `FF0000 FF7000 2700K` |
 | `lampControl`, optional | `keys` or `sliders` | `sliders` |
 
@@ -198,6 +202,30 @@ If you add or delete `floors` later, the lines in `rooms` must be changed as wel
 ### Dimming and switching off
 
 `attr Panel dim 60` darkens the display when nobody has touched it for 60 seconds, `attr Panel dim 300 0` switches the light off completely after 5 minutes. The first touch only wakes it and switches nothing. Without the attribute it is always bright. Needs firmware 0.10.0 and module 1.3.0.
+
+### Look
+
+`attr Panel theme light` chooses the look: `dark` (default), `light` for bright rooms, `night` warm and dark for the bedroom, `navy` white on dark blue. Every display has its own attribute. The display changes at once, without a restart.
+
+![The four themes: dark and light at the top, night and navy at the bottom](../images/themes.png)
+
+`themeColors` changes single colours, without a new firmware:
+```
+attr Panel themeColors lamp=#FF8800 background=#101010
+```
+
+| Name | Colour of |
+|---|---|
+| `background`, `text` | background and text |
+| `dim` | less important texts, old values |
+| `key`, `key_text` | keys |
+| `lamp`, `lamp_text` | key of a lamp that is on |
+| `on`, `on_text` | other devices that are on |
+| `nav`, `nav_text` | keys to other pages |
+| `accent` | open doors, symbols of everything that is on |
+| `good`, `bad` | status page |
+
+The QR code of the guest Wi-Fi always stays black on white, so that phones can read it. The ESP8266 shows only 256 colours, some colours look different there. Needs firmware 0.14.0 and module 1.6.0.
 
 ### Devices
 
@@ -278,6 +306,7 @@ With `remote_test: "false"` in `my-house.yaml` the test access is left out compl
 | States stay "?" | no connection to FHEM, the last page shows Wi-Fi and MQTT |
 | "rooms without floors need firmware 0.10.0" in `get Panel check` | install new firmware or create `floors` |
 | The display gets dark | attribute `dim`, to switch it off `deleteattr Panel dim` |
+| "theme … is not in the firmware of the display" in `get Panel check` | The display does not contain this theme and shows `dark`. The reading `themes` lists those it has |
 | "offline" | FHEM itself cannot reach the device |
 | `set Panel ota` ends with "failed" | The reading `otaInfo` tells the reason. The old firmware keeps running until the display has checked the new one completely |
 | "Unknown module WallDisplay" | `reload 98_WallDisplay.pm` is missing |

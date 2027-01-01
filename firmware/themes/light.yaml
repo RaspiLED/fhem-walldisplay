@@ -1,0 +1,18 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# For bright rooms: dark text on a light background
+# Colours that are missing here are those of dark. What each one is for: parts/themes.h
+esphome:
+  on_boot:
+    - priority: 700
+      then:
+        - lambda: |-
+            static const themes::Theme theme{
+              .name = "light",
+              .background = 0xF4F5F7, .text = 0x1A1D1F, .dim = 0x55586A,
+              .key = 0xD3D9E6, .key_text = 0x1A1D1F,
+              .lamp = 0xFFB020, .lamp_text = 0x000000,
+              .on = 0x1B7F3A, .on_text = 0xFFFFFF,
+              .nav = 0x2F5FD0, .nav_text = 0xFFFFFF,
+              .accent = 0xA85A00, .good = 0x1B7F3A, .bad = 0xC0281C,
+            };
+            themes::add(theme);

@@ -21,13 +21,14 @@
 #include "pico_mqtt.h"   // ESPHome has no MQTT for the Raspberry Pi Pico
 #endif
 #include "texts.h"
+#include "themes.h"
 #include "lamp.h"
 
 namespace rooms {
 
 static const char *const LOG = "rooms";
 static const int VERSION = 3;
-static const char *const FIRMWARE = "0.13.0";
+static const char *const FIRMWARE = "0.14.0";
 static std::string board;   // name of the board file, tells FHEM which file is the right one for an update
 static const int MAX_FLOORS = 10, MAX_ROOMS = 24, MAX_PER_ROOM = 16, MAX_ELEMENTS = 128, MAX_BYTES = 2048;
 
@@ -155,10 +156,29 @@ static void visible(lv_obj_t *o, bool yes) {
   if (yes) lv_obj_remove_flag(o, LV_OBJ_FLAG_HIDDEN); else lv_obj_add_flag(o, LV_OBJ_FLAG_HIDDEN);
 }
 static void set_text(lv_obj_t *o, const std::string &t) { lv_label_set_text(o, t.c_str()); }
-static void set_color(lv_obj_t *o, uint32_t c) { lv_obj_set_style_text_color(o, lv_color_hex(c), 0); }
+// Colours by role. What was coloured is remembered, so another theme recolours everything at once. These objects are never deleted
+using themes::Role;
+enum Part : uint8_t { INK, PAPER, FRAME };
+struct Painted { lv_obj_t *o; Role role; Part part; };
+static std::vector<Painted> painted;
+static void apply(const Painted &p) {
+  lv_color_t c = lv_color_hex(themes::color(p.role));
+  if (p.part == PAPER) lv_obj_set_style_bg_color(p.o, c, 0);
+  else if (p.part == INK) lv_obj_set_style_text_color(p.o, c, 0);
+  else lv_obj_set_style_border_color(p.o, c, 0);
+}
+static void paint_role(lv_obj_t *o, Role role, Part part) {
+  for (auto &p : painted) if (p.o == o && p.part == part) { if (p.role != role) { p.role = role; apply(p); } return; }
+  painted.push_back({o, role, part}); apply(painted.back());
+}
+static void unpaint(lv_obj_t *o, Part part) {   // has a colour of its own from now on
+  painted.erase(std::remove_if(painted.begin(), painted.end(), [&](const Painted &p) { return p.o == o && p.part == part; }), painted.end());
+}
+static void set_color(lv_obj_t *o, Role r) { paint_role(o, r, INK); }
+static void set_bg(lv_obj_t *o, Role r) { paint_role(o, r, PAPER); }
+static void key_on(lv_obj_t *key, lv_obj_t *label, bool on) { set_bg(key, on ? themes::ON : themes::KEY); set_color(label, on ? themes::ON_TEXT : themes::KEY_TEXT); }
 // The color of a lamp, never one of the display itself
 static void fill(lv_obj_t *o, uint32_t c) { lv_obj_set_style_bg_color(o, lv_color_hex(c), 0); }
-static void set_bg(lv_obj_t *o, uint32_t c) { lv_obj_set_style_bg_color(o, lv_color_hex(c), 0); }
 
 static int height(const Element &x) { return is_lamp(x) ? px(76) : height(x.type); }
 
@@ -228,27 +248,27 @@ static std::string state_text(const Element &x) {
 static std::string shown(const Element &x) { return fit(x.name.get(), state_text(x), content() - px(is_wide(x.type) ? 8 : is_lamp(x) ? 44 : 0)); }
 
 static void paint_readonly(Slot &s, const Element &x) {
-  std::string v = "?"; uint32_t c = 0xFFFFFF;
+  std::string v = "?"; Role c = themes::TEXT;
   if (x.type == POWER) {
     if (!std::isnan(x.st.value)) v = number(x.st.value, x.st.value < 100 ? 1 : 0) + " W";
   } else if (x.st.on == 2) {
-    v = text(T_OFFLINE); c = 0x808080;
+    v = text(T_OFFLINE); c = themes::DIM;
   } else if (x.st.on == 3) {
-    v = text(T_MOVING); c = 0xFFC04D;
+    v = text(T_MOVING); c = themes::ACCENT;
   } else if (x.st.on < 0) {
-    v = text(T_UNKNOWN); c = 0x808080;
+    v = text(T_UNKNOWN); c = themes::DIM;
   } else {
     bool a = x.st.on == 1;
     v = text(x.type == CONTACT ? (a ? T_OPEN : T_CLOSED) : (a ? T_MOTION : T_STILL));
-    if (a) c = 0xFFC04D;
+    if (a) c = themes::ACCENT;
   }
-  if (x.max_age > 0 && now_ts > 0 && x.st.ts > 0 && now_ts - x.st.ts > x.max_age) c = 0x808080;
-  set_text(s.label, x.name.get()); set_color(s.label, 0xA0A0A0);
+  if (x.max_age > 0 && now_ts > 0 && x.st.ts > 0 && now_ts - x.st.ts > x.max_age) c = themes::DIM;
+  set_text(s.label, x.name.get()); set_color(s.label, themes::DIM);
   set_text(s.value, v); set_color(s.value, c);
 }
 
 // What shines now, as a color on the screen
-static uint32_t lamp_color(const Element &x) { return x.st.ct > 0 ? of_white(x.st.ct) : x.st.rgb >= 0 ? (uint32_t) x.st.rgb : ui::NO_COLOR; }
+static uint32_t lamp_color(const Element &x) { return x.st.ct > 0 ? of_white(x.st.ct) : x.st.rgb >= 0 ? (uint32_t) x.st.rgb : NO_COLOR; }
 
 static void paint_climate() {
   if (climate.e < 0) return;
@@ -258,7 +278,7 @@ static void paint_climate() {
   int target = p.target >= 0 ? p.target : z.target;
   auto wait = [](int v) { return v >= 0 ? " …" : ""; };
   set_text(climate.power_t, std::string(x.name.get()) + ": " + (on < 0 ? "?" : on == 2 ? text(T_OFFLINE) : on ? text(T_ON) : text(T_OFF)) + wait(p.on));
-  set_bg(climate.power, on == 1 ? 0x1B7F3A : 0x333333);
+  key_on(climate.power, climate.power_t, on == 1);
   set_text(climate.temp, std::string(text(T_ROOM_TEMP)) + ": " + (known && !std::isnan(z.value) ? number(z.value, 1) + " °C" : "?"));
   set_text(climate.target, (known && target >= 0 ? number(target / 10.0f, 1) + "°" : std::string("?")) + (p.target >= 0 ? "…" : ""));
   static const Text MODE_T[] = {T_AUTO, T_COOL, T_HEAT, T_DRY, T_FAN_ONLY};
@@ -272,11 +292,11 @@ static void paint(Slot &s) {
   if (is_readonly(x.type)) { paint_readonly(s, x); return; }
   bool on = !is_shutter(x.type) && x.st.on == 1;
   if (is_wide(x.type)) {
-    set_text(s.wide_t, shown(x)); set_bg(s.wide, on ? 0x1B7F3A : 0x333333);
+    set_text(s.wide_t, shown(x)); key_on(s.wide, s.wide_t, on);
   } else {
-    set_text(s.label, shown(x)); set_color(s.label, 0xFFFFFF);
+    set_text(s.label, shown(x)); set_color(s.label, themes::TEXT);
     if (is_lamp(x)) { set_text(s.name_t, shown(x)); fill(s.dot, lamp_color(x)); }
-    set_bg(s.b[1], on ? 0xFFC04D : 0x333333); set_color(s.s[1], on ? 0x000000 : 0xFFFFFF);
+    set_bg(s.b[1], on ? themes::LAMP : themes::KEY); set_color(s.s[1], on ? themes::LAMP_TEXT : themes::KEY_TEXT);
   }
 }
 static void paint_lamp();
@@ -419,8 +439,8 @@ static void paint_lamp() {
   if (lamp.e < 0) return;
   const Element &x = el(lamp.e); const State &z = x.st;
   set_text(view.title, fit(x.name.get(), state_text(x), (width() - px(68)) * 9 / 10));   // bold is wider
-  set_bg(lamp.power, z.on == 1 ? ui::ACTIVE : ui::KEY);
-  set_color(lv_obj_get_child(lamp.power, 0), z.on == 1 ? ui::ON_ACTIVE : ui::TEXT);
+  set_bg(lamp.power, z.on == 1 ? themes::LAMP : themes::KEY);
+  set_color(lv_obj_get_child(lamp.power, 0), z.on == 1 ? themes::LAMP_TEXT : themes::KEY_TEXT);
   auto &c = lamp_colors(x); bool found = false;
   auto frame = [&](lv_obj_t *o, bool yes) { lv_obj_set_style_border_width(o, yes && !found ? px(3) : 0, 0); found = found || yes; };
   for (int i = 0; i < (int) c.size(); i++) frame(lamp.color[i], z.rgb >= 0 && same_color(z.rgb, c[i]));
@@ -439,7 +459,7 @@ static void show_lamp() {
   for (int i = 0; i < 2; i++) {
     visible(lamp.tab[i], two || (i == COLOR_MODE) == color);
     lv_obj_set_width(lamp.tab[i], two ? (rest - space) / 2 : rest); lv_obj_set_x(lamp.tab[i], two && i ? (rest + space) / 2 : 0);
-    set_bg(lamp.tab[i], i == lamp.mode ? ui::TAB : ui::TAB_OTHER); set_color(lamp.tab_t[i], i == lamp.mode ? ui::TEXT : ui::QUIET);
+    set_bg(lamp.tab[i], i == lamp.mode ? themes::NAV : themes::KEY); set_color(lamp.tab_t[i], i == lamp.mode ? themes::NAV_TEXT : themes::KEY_TEXT);
     set_text(lamp.tab_t[i], text(i == COLOR_MODE ? T_COLOR : T_WHITE));
   }
   lv_label_set_text(lv_obj_get_child(lamp.view, 0), lamp.sliders ? "\uE5C3" : "\uE429");
@@ -590,7 +610,7 @@ static void foot_click(lv_event_t *ev) {
 
 // ---------- Status page ----------
 static void line(lv_obj_t *o, const std::string &name, bool ok, const std::string &t) {
-  set_text(o, name + ": " + t); set_color(o, ok ? 0x5BD37A : 0xFF7060);
+  set_text(o, name + ": " + t); set_color(o, ok ? themes::GOOD : themes::BAD);
 }
 static const char *icon_of(const std::string &w) {
   static const char *const I[][2] = {{"sunny", "\uE81A"}, {"clear_night", "\uF159"}, {"partly_cloudy", "\uF172"}, {"cloudy", "\uE2BD"},
@@ -599,7 +619,7 @@ static const char *icon_of(const std::string &w) {
   return "";
 }
 // "Haus auf einen Blick": what is on or open, from the devices the display knows anyway. Nothing can be switched here.
-struct HouseLine { const char *icon; std::string text; uint32_t color; bool active; int order; };
+struct HouseLine { const char *icon; std::string text; Role color; bool active; int order; };
 static bool stale(const Element &x) { return x.max_age > 0 && now_ts > 0 && x.st.ts > 0 && now_ts - x.st.ts > x.max_age; }
 
 static std::vector<HouseLine> house_lines() {
@@ -619,12 +639,12 @@ static std::vector<HouseLine> house_lines() {
       bool open = z.on == 1 || z.on == 3;
       std::string s = z.on < 0 ? "?" : text(z.on == 2 ? T_OFFLINE : z.on == 3 ? T_MOVING : z.on ? T_OPEN : T_CLOSED);
       bool old = z.on < 0 || z.on == 2 || stale(x);
-      single.push_back({"\uEFFC", fit(x.name.get(), s, WIDTH, " "), old ? 0x808080u : open ? 0xFFC04Du : 0xFFFFFFu, open && !old, open ? 0 : old ? 1 : 2});
+      single.push_back({"\uEFFC", fit(x.name.get(), s, WIDTH, " "), old ? themes::DIM : open ? themes::ACCENT : themes::TEXT, open && !old, open ? 0 : old ? 1 : 2});
       continue;
     }
     if (x.type == POWER) {
       bool known = !std::isnan(z.value);
-      single.push_back({"\uEA0B", fit(x.name.get(), known ? number(z.value, 0) + " W" : "?", WIDTH, " "), !known || stale(x) ? 0x808080u : 0xFFFFFFu, false, 3});
+      single.push_back({"\uEA0B", fit(x.name.get(), known ? number(z.value, 0) + " W" : "?", WIDTH, " "), !known || stale(x) ? themes::DIM : themes::TEXT, false, 3});
       continue;
     }
     int g = is_shutter(x.type) ? SHUTTERS : x.type == CLIMATE ? CLIMATES : x.lamp ? LAMPS : DEVICES;
@@ -639,7 +659,7 @@ static std::vector<HouseLine> house_lines() {
     if (!total[g]) continue;
     bool open = !on[g] && unknown[g];   // nobody knows whether everything is off
     std::string t = open ? std::string(text(NAME_T[g])) + " ?" : on[g] > 1 ? std::to_string(on[g]) + " " + text(MANY_T[g]) : text(on[g] ? ONE_T[g] : NONE_T[g]);
-    out.push_back({ICON[g], t, open ? 0x808080u : 0xFFFFFFu, on[g] > 0, 0});
+    out.push_back({ICON[g], t, open ? themes::DIM : themes::TEXT, on[g] > 0, 0});
   }
   // If not everything fits, open doors and gates come first
   if ((int) (out.size() + single.size()) > lines)
@@ -664,7 +684,7 @@ static void paint_house() {
     if (!used) continue;
     int y = px(large ? 138 : 130) + i * px(26);
     lv_obj_set_pos(h.icon, px(8), y); lv_obj_set_pos(h.label, px(34), y);
-    lv_label_set_text(h.icon, l[i].icon); set_color(h.icon, l[i].active ? 0xFFC04D : 0x808080);
+    lv_label_set_text(h.icon, l[i].icon); set_color(h.icon, l[i].active ? themes::ACCENT : themes::DIM);
     set_text(h.label, l[i].text); set_color(h.label, l[i].color);
   }
   visible(house.wait, !guest_on && l.empty());
@@ -888,6 +908,22 @@ static void activate(Plan &p) {
   if (other && language_changed) language_changed();
 }
 
+// Colours from home. Stored on the ESP32, so the display looks right at once after a restart
+static std::string theme_text;
+static void set_theme(const std::string &t, bool store) {
+  if (t == theme_text || t.size() > 1000 || !themes::read(t)) return;
+  theme_text = t;
+  for (auto &p : painted) apply(p);
+  info_due = true;
+  if (!store) return;
+#ifdef USE_ESP32
+  nvs_handle_t h;
+  if (nvs_open("roomplan", NVS_READWRITE, &h) != ESP_OK) return;
+  if (nvs_set_str(h, "theme", t.c_str()) != ESP_OK || nvs_commit(h) != ESP_OK) ESP_LOGE(LOG, "Theme not stored");
+  nvs_close(h);
+#endif
+}
+
 static void load() {
 #ifdef USE_ESP32
   nvs_handle_t h; size_t n = 0; std::string t;
@@ -896,6 +932,8 @@ static void load() {
     t.resize(n);
     if (nvs_get_blob(h, "plan", &t[0], &n) != ESP_OK) t.clear();
   }
+  char look[1001]; size_t m = sizeof(look);
+  if (nvs_get_str(h, "theme", look, &m) == ESP_OK) set_theme(look, false);
   nvs_close(h);
   size_t a = 0; int row = -1; Plan p;
   while (a < t.size()) {
@@ -1003,6 +1041,7 @@ static void on_message(const std::string &topic, const std::string &t) {
     JsonObject x = doc.as<JsonObject>();
     if (on_debug && !x.isNull() && x["on"].is<bool>()) on_debug(x["on"].as<bool>(), x["minutes"] | 15);
   }
+  else if (rest == "theme") set_theme(t, true);
   else if (rest == "test") { if (on_test) on_test(t); }
   else if (rest == "alive") {
     if (!last_alive) ESP_LOGI(LOG, "First sign of life from home");
@@ -1078,7 +1117,8 @@ static void tick(int64_t ts, int hour, int minute, int weekday, int day, int mon
   if (info_due && !ip.empty() && mqtt_->is_connected()) {
     info_due = false;
     mqtt_->publish(prefix + "/info", "{\"ip\":\"" + ip + "\",\"version\":\"" + FIRMWARE + "\",\"board\":\"" + board + "\",\"debug\":" + (debug_left > 0 ? "true" : "false") +
-                   ",\"minutes_left\":" + std::to_string((debug_left + 59) / 60) + "}");
+                   ",\"minutes_left\":" + std::to_string((debug_left + 59) / 60) +
+                   ",\"theme\":\"" + themes::now.name + "\",\"themes\":\"" + themes::names() + "\"}");
   }
   if (++count % 30 == 0) { for (auto &s : watch.slot) paint(s); paint_house(); }   // values turn grey with age
   if (incoming_since && now - incoming_since >= 15000) {
@@ -1117,14 +1157,14 @@ static lv_obj_t *box(lv_obj_t *parent, int x, int y, int w, int h) {
 }
 static lv_obj_t *label(lv_obj_t *parent, const char *t, const lv_font_t *f) {
   lv_obj_t *l = lv_label_create(parent);
-  lv_label_set_text(l, t); set_color(l, 0xFFFFFF);
+  lv_label_set_text(l, t); set_color(l, themes::TEXT);
   if (f) lv_obj_set_style_text_font(l, f, 0);
   return l;
 }
 static lv_obj_t *label_at(lv_obj_t *parent, const lv_font_t *f, lv_align_t align, int x, int y) {
   lv_obj_t *l = label(parent, "", f); lv_obj_align(l, align, x, y); return l;
 }
-static lv_obj_t *key(lv_obj_t *parent, int x, int y, int w, int h, uint32_t color, lv_event_cb_t cb, int nr, bool hold, const lv_font_t *f, const char *t, lv_obj_t **l) {
+static lv_obj_t *key(lv_obj_t *parent, int x, int y, int w, int h, Role color, lv_event_cb_t cb, int nr, bool hold, const lv_font_t *f, const char *t, lv_obj_t **l) {
   lv_obj_t *b = lv_button_create(parent);
   lv_obj_set_pos(b, x, y); lv_obj_set_size(b, w, h);
   lv_obj_set_style_pad_all(b, 0, 0); set_bg(b, color);
@@ -1134,6 +1174,7 @@ static lv_obj_t *key(lv_obj_t *parent, int x, int y, int w, int h, uint32_t colo
   lv_obj_add_event_cb(b, cb, LV_EVENT_SHORT_CLICKED, (void *) (intptr_t) nr);
   if (hold) lv_obj_add_event_cb(b, cb, LV_EVENT_LONG_PRESSED, (void *) (intptr_t) nr);
   lv_obj_t *c = label(b, t, f); lv_obj_center(c);
+  set_color(c, color == themes::NAV ? themes::NAV_TEXT : themes::KEY_TEXT);
   if (l) *l = c;
   return b;
 }
@@ -1149,13 +1190,13 @@ static void build_view(View &v, lv_obj_t *parent, const Fonts &f, bool main) {
     s.value = label_at(s.box, nullptr, LV_ALIGN_TOP_LEFT, 0, px(18));
     if (!main) continue;
     static const char *const SYM[] = {LV_SYMBOL_UP, LV_SYMBOL_STOP, LV_SYMBOL_DOWN};
-    for (int k = 0; k < 3; k++) s.b[k] = key(s.box, k * (w - b) / 2, px(22), b, px(50), 0x333333, click, i * 4 + k, false, f.keys, SYM[k], &s.s[k]);
-    s.wide = key(s.box, 0, 0, w, px(42), 0x333333, click, i * 4 + 3, true, nullptr, "", &s.wide_t);
-    s.name = key(s.box, 0, 0, w, px(32), ui::KEY, name_click, i, false, nullptr, "", &s.name_t);
+    for (int k = 0; k < 3; k++) s.b[k] = key(s.box, k * (w - b) / 2, px(22), b, px(50), themes::KEY, click, i * 4 + k, false, f.keys, SYM[k], &s.s[k]);
+    s.wide = key(s.box, 0, 0, w, px(42), themes::KEY, click, i * 4 + 3, true, nullptr, "", &s.wide_t);
+    s.name = key(s.box, 0, 0, w, px(32), themes::KEY, name_click, i, false, nullptr, "", &s.name_t);
     lv_obj_align(s.name_t, LV_ALIGN_LEFT_MID, px(8), 0);
     s.dot = box(s.name, w - px(30), px(5), px(24), px(22)); lv_obj_set_style_radius(s.dot, px(4), 0); lv_obj_set_style_bg_opa(s.dot, LV_OPA_COVER, 0);
   }
-  v.foot = key(parent, margin(), height() - px(48), w, px(42), 0x1E3A5F, foot_click, main ? 0 : 1, false, f.keys, "", &v.foot_t);
+  v.foot = key(parent, margin(), height() - px(48), w, px(42), themes::NAV, foot_click, main ? 0 : 1, false, f.keys, "", &v.foot_t);
 }
 
 // Guest Wi-Fi: white from below the weather to the bottom, the QR code as large as it fits with two lines below it
@@ -1164,26 +1205,26 @@ static void place_guest(lv_obj_t *paper, lv_obj_t *qr, lv_obj_t *ssid, lv_obj_t 
   lv_obj_align(paper, LV_ALIGN_TOP_MID, 0, px(124)); lv_obj_set_size(paper, width(), height() - px(124));
   lv_qrcode_set_size(qr, size); lv_obj_align(qr, LV_ALIGN_TOP_MID, 0, y);
   lv_obj_align(ssid, LV_ALIGN_TOP_MID, 0, y + size); lv_obj_align(password, LV_ALIGN_TOP_MID, 0, y + size + px(21));
-  lv_obj_align(until, LV_ALIGN_TOP_LEFT, px(10), px(262));
+  lv_obj_align(until, LV_ALIGN_TOP_LEFT, px(10), px(262)); set_color(until, themes::DIM);
 }
 
 static void build_lamp(lv_obj_t *parent, const Fonts &f) {
   const int w = content(), k = px(42), space = px(4), b = (w - 2 * space) / 3;
   lamp = LampPage();
   lamp.box = box(parent, margin(), page_top(), w, room_single()); visible(lamp.box, false);
-  for (int i = 0; i < 2; i++) lamp.tab[i] = key(lamp.box, 0, 0, w, px(34), ui::TAB, lamp_click, i, false, nullptr, "", &lamp.tab_t[i]);
-  lamp.view = key(lamp.box, w - k, 0, k, px(34), ui::KEY, lamp_click, 2, false, f.symbols, "", nullptr);
-  lamp.up = key(lamp.box, 0, px(40), b, px(42), ui::KEY, lamp_click, 3, false, f.keys, LV_SYMBOL_UP, nullptr);
-  lamp.power = key(lamp.box, (w - b) / 2, px(40), b, px(42), ui::KEY, lamp_click, 4, false, f.keys, LV_SYMBOL_POWER, nullptr);
-  lamp.down = key(lamp.box, w - b, px(40), b, px(42), ui::KEY, lamp_click, 5, false, f.keys, LV_SYMBOL_DOWN, nullptr);
-  auto colored = [](lv_obj_t *o) { lv_obj_set_style_border_color(o, lv_color_hex(ui::MARK), 0); lv_obj_set_style_border_width(o, 0, 0); return o; };
-  for (int i = 0; i < MAX_COLORS; i++) lamp.color[i] = colored(key(lamp.box, 0, 0, b, b, 0, lamp_click, 10 + i, true, nullptr, "", nullptr));
-  for (int i = 0; i < MAX_WHITES; i++) { lamp.white[i] = colored(key(lamp.box, 0, 0, w, b, 0, lamp_click, 20 + i, true, nullptr, "", &lamp.white_t[i])); set_color(lamp.white_t[i], 0x000000); }
+  for (int i = 0; i < 2; i++) lamp.tab[i] = key(lamp.box, 0, 0, w, px(34), themes::NAV, lamp_click, i, false, nullptr, "", &lamp.tab_t[i]);
+  lamp.view = key(lamp.box, w - k, 0, k, px(34), themes::KEY, lamp_click, 2, false, f.symbols, "", nullptr);
+  lamp.up = key(lamp.box, 0, px(40), b, px(42), themes::KEY, lamp_click, 3, false, f.keys, LV_SYMBOL_UP, nullptr);
+  lamp.power = key(lamp.box, (w - b) / 2, px(40), b, px(42), themes::KEY, lamp_click, 4, false, f.keys, LV_SYMBOL_POWER, nullptr);
+  lamp.down = key(lamp.box, w - b, px(40), b, px(42), themes::KEY, lamp_click, 5, false, f.keys, LV_SYMBOL_DOWN, nullptr);
+  auto colored = [](lv_obj_t *o) { unpaint(o, PAPER); paint_role(o, themes::TEXT, FRAME); lv_obj_set_style_border_width(o, 0, 0); return o; };
+  for (int i = 0; i < MAX_COLORS; i++) lamp.color[i] = colored(key(lamp.box, 0, 0, b, b, themes::KEY, lamp_click, 10 + i, true, nullptr, "", nullptr));
+  for (int i = 0; i < MAX_WHITES; i++) { lamp.white[i] = colored(key(lamp.box, 0, 0, w, b, themes::KEY, lamp_click, 20 + i, true, nullptr, "", &lamp.white_t[i])); unpaint(lamp.white_t[i], INK); lv_obj_set_style_text_color(lamp.white_t[i], lv_color_black(), 0); }
   for (int i = 0; i < N_SLIDERS; i++) {
     Slider &s = lamp.s[i];
-    s.name = label(lamp.box, "", nullptr); set_color(s.name, ui::QUIET);
+    s.name = label(lamp.box, "", nullptr); set_color(s.name, themes::DIM);
     s.value = label_at(lamp.box, nullptr, LV_ALIGN_TOP_RIGHT, 0, 0);
-    s.bar = box(lamp.box, 0, 0, w, px(30)); set_bg(s.bar, ui::KEY); lv_obj_set_style_bg_opa(s.bar, LV_OPA_COVER, 0);
+    s.bar = box(lamp.box, 0, 0, w, px(30)); set_bg(s.bar, themes::KEY); lv_obj_set_style_bg_opa(s.bar, LV_OPA_COVER, 0);
     lv_obj_add_flag(s.bar, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_remove_flag(s.bar, LV_OBJ_FLAG_CLICK_FOCUSABLE); lv_obj_remove_flag(s.bar, LV_OBJ_FLAG_SCROLL_CHAIN);   // dragging must not turn the page
     for (auto e : {LV_EVENT_PRESSED, LV_EVENT_PRESSING, LV_EVENT_RELEASED, LV_EVENT_PRESS_LOST}) lv_obj_add_event_cb(s.bar, slide, e, (void *) (intptr_t) i);
@@ -1191,20 +1232,20 @@ static void build_lamp(lv_obj_t *parent, const Fonts &f) {
     for (int p = 0; p < s.parts; p++) {
       lv_obj_t *o = s.part[p] = box(s.bar, p * w / s.parts, 0, (p + 1) * w / s.parts - p * w / s.parts, lv_pct(100));
       lv_obj_set_style_bg_opa(o, LV_OPA_COVER, 0);
-      if (i == S_BRIGHT) { set_bg(o, ui::ACTIVE); continue; }
+      if (i == S_BRIGHT) { set_bg(o, themes::LAMP); continue; }
       lv_obj_set_style_bg_grad_dir(o, LV_GRAD_DIR_HOR, 0);
       fill(o, i == S_HUE ? from_hue(p * 60, 100) : 0xFFFFFF); if (i == S_HUE) lv_obj_set_style_bg_grad_color(o, lv_color_hex(from_hue((p + 1) * 60 % 360, 100)), 0);
     }
     s.mark = box(s.bar, 0, 0, px(8), lv_pct(100));   // white with a dark line around it, visible on every color
-    lv_obj_set_style_border_width(s.mark, px(2), 0); lv_obj_set_style_border_color(s.mark, lv_color_hex(ui::MARK), 0);
+    lv_obj_set_style_border_width(s.mark, px(2), 0); lv_obj_set_style_border_color(s.mark, lv_color_white(), 0);
     lv_obj_set_style_outline_width(s.mark, 1, 0); lv_obj_set_style_outline_color(s.mark, lv_color_black(), 0);
   }
-  lamp.ask = box(lamp.box, 0, px(40), w, room_single() - px(40)); lv_obj_set_style_bg_color(lamp.ask, lv_color_black(), 0); lv_obj_set_style_bg_opa(lamp.ask, LV_OPA_COVER, 0);
+  lamp.ask = box(lamp.box, 0, px(40), w, room_single() - px(40)); set_bg(lamp.ask, themes::BACKGROUND); lv_obj_set_style_bg_opa(lamp.ask, LV_OPA_COVER, 0);
   lv_obj_add_flag(lamp.ask, LV_OBJ_FLAG_CLICKABLE);
   label_at(lamp.ask, nullptr, LV_ALIGN_TOP_MID, 0, px(8));
   lamp.ask_dot = box(lamp.ask, 0, px(36), w, px(60)); lv_obj_set_style_bg_opa(lamp.ask_dot, LV_OPA_COVER, 0);
-  key(lamp.ask, 0, px(108), (w - space) / 2, px(46), ui::TAB, lamp_click, 6, false, nullptr, "", nullptr);
-  key(lamp.ask, (w + space) / 2, px(108), (w - space) / 2, px(46), ui::KEY, lamp_click, 7, false, nullptr, "", nullptr);
+  key(lamp.ask, 0, px(108), (w - space) / 2, px(46), themes::NAV, lamp_click, 6, false, nullptr, "", nullptr);
+  key(lamp.ask, (w + space) / 2, px(108), (w - space) / 2, px(46), themes::KEY, lamp_click, 7, false, nullptr, "", nullptr);
   visible(lamp.ask, false);
 }
 
@@ -1212,24 +1253,29 @@ static void build(lv_obj_t *tiles, lv_obj_t *t_home, lv_obj_t *t_room, lv_obj_t 
                   MqttClient *mqtt, const std::string &home, std::function<void()> on_language) {
   tiles_ = tiles; mqtt_ = mqtt; home_name = home; language_changed = on_language;
   prefix = mqtt->get_topic_prefix().c_str(); fonts = f;
+  for (auto *o : {lv_obj_get_parent(tiles), tiles, t_home, t_room, t_list, t_watch, t_status}) {
+    set_bg(o, themes::BACKGROUND);
+    for (int i = 0; i < (int) lv_obj_get_child_count(o); i++)   // the arrows from pages.yaml
+      if (lv_obj_check_type(lv_obj_get_child(o, i), &lv_button_class)) set_color(lv_obj_get_child(o, i), themes::TEXT);
+  }
   const int w = content(), b = w * 42 / 146;
   build_view(view, t_room, f, true); build_view(watch, t_watch, f, false);
 
   climate = ClimatePanel();
   climate.box = box(t_room, margin(), page_top(), w, px(206));
-  climate.power = key(climate.box, 0, 0, w, px(42), 0x333333, climate_click, 0, false, nullptr, "", &climate.power_t);
+  climate.power = key(climate.box, 0, 0, w, px(42), themes::KEY, climate_click, 0, false, nullptr, "", &climate.power_t);
   climate.temp = label_at(climate.box, nullptr, LV_ALIGN_TOP_MID, 0, px(48));
-  climate.minus = key(climate.box, 0, px(72), b, px(46), 0x333333, climate_click, 1, false, f.keys, LV_SYMBOL_MINUS, nullptr);
-  climate.plus = key(climate.box, w - b, px(72), b, px(46), 0x333333, climate_click, 2, false, f.keys, LV_SYMBOL_PLUS, nullptr);
+  climate.minus = key(climate.box, 0, px(72), b, px(46), themes::KEY, climate_click, 1, false, f.keys, LV_SYMBOL_MINUS, nullptr);
+  climate.plus = key(climate.box, w - b, px(72), b, px(46), themes::KEY, climate_click, 2, false, f.keys, LV_SYMBOL_PLUS, nullptr);
   climate.target = label_at(climate.box, f.title, LV_ALIGN_TOP_MID, 0, px(85));
-  climate.mode = key(climate.box, 0, px(124), w, px(38), 0x333333, climate_click, 3, false, nullptr, "", &climate.mode_t);
-  climate.fan = key(climate.box, 0, px(168), w, px(38), 0x333333, climate_click, 4, false, nullptr, "", &climate.fan_t);
+  climate.mode = key(climate.box, 0, px(124), w, px(38), themes::KEY, climate_click, 3, false, nullptr, "", &climate.mode_t);
+  climate.fan = key(climate.box, 0, px(168), w, px(38), themes::KEY, climate_click, 4, false, nullptr, "", &climate.fan_t);
 
   build_lamp(t_room, f);
 
   list_title = label_at(t_list, f.title, LV_ALIGN_TOP_MID, 0, px(14));
   for (int i = 0; i < n_list(); i++)
-    list_b[i] = key(t_list, margin(), px(58) + i * px(43), w, px(38), 0x333333, list_click, i, false, nullptr, "", &list_t[i]);
+    list_b[i] = key(t_list, margin(), px(58) + i * px(43), w, px(38), themes::KEY, list_click, i, false, nullptr, "", &list_t[i]);
 
   status.title = label_at(t_status, f.title, LV_ALIGN_TOP_MID, 0, px(14));
   status.clock = label_at(t_home, f.clock, LV_ALIGN_TOP_MID, 0, px(5));
@@ -1237,10 +1283,10 @@ static void build(lv_obj_t *tiles, lv_obj_t *t_home, lv_obj_t *t_room, lv_obj_t 
   status.icon = label_at(t_home, f.icons, LV_ALIGN_TOP_MID, px(-44), px(58));
   status.temp = label_at(t_home, f.big, LV_ALIGN_TOP_MID, 0, px(68));
   status.source = label_at(t_home, f.small, LV_ALIGN_TOP_MID, 0, px(110));
-  set_text(status.source, f.source); set_color(status.source, 0xA0A0A0);
+  set_text(status.source, f.source); set_color(status.source, themes::DIM);
   for (int i = 0; i < n_home(); i++) { auto &h = house.line[i]; h.icon = label(t_home, "", f.symbols); h.label = label(t_home, "", nullptr); }
   house.logo = lv_image_create(t_home); lv_image_set_src(house.logo, f.logo); lv_obj_align(house.logo, LV_ALIGN_TOP_MID, 0, px(138));
-  house.wait = label_at(t_home, nullptr, LV_ALIGN_TOP_MID, 0, px(274)); set_color(house.wait, 0xA0A0A0);
+  house.wait = label_at(t_home, nullptr, LV_ALIGN_TOP_MID, 0, px(274)); set_color(house.wait, themes::DIM);
   lv_obj_t **rows[] = {&status.ip, &status.wifi, &status.mqtt, &status.home, &status.version, &status.plan};
   for (int i = 0; i < 6; i++) *rows[i] = label_at(t_status, nullptr, LV_ALIGN_TOP_LEFT, px(10), px(58) + i * px(26));
   lv_obj_set_width(status.plan, width() - px(16));
@@ -1249,7 +1295,7 @@ static void build(lv_obj_t *tiles, lv_obj_t *t_home, lv_obj_t *t_room, lv_obj_t 
   load();
   if (language_changed) language_changed();
   auto cb = [](const std::string &topic, const std::string &t) { on_message(topic, t); };
-  for (const char *s : {"/plan", "/plan/+", "/state/+", "/alive", "/debug", "/test"}) mqtt->subscribe(prefix + s, cb);
+  for (const char *s : {"/plan", "/plan/+", "/state/+", "/alive", "/theme", "/debug", "/test"}) mqtt->subscribe(prefix + s, cb);
 }
 
 }  // namespace rooms
