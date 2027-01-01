@@ -31,6 +31,7 @@ my $WallDisplay_Version  = "1.8.0";
 my $WallDisplay_Protocol = 3;
 my $WallDisplay_MaxBytes = 2048;
 my $WallDisplay_MaxEffects = 12;
+my %WallDisplay_LastPct;                                      # brightness of a lamp before it was switched off
 my $WallDisplay_Repo     = "RaspiLED/fhem-walldisplay";   # the only source of set ota
 # What a theme gives a colour to, the same names as in firmware/parts/themes.h
 my @WallDisplay_ThemeColors   = qw(background text dim key key_text lamp lamp_text on on_text nav nav_text accent good bad);
@@ -408,6 +409,7 @@ sub WallDisplay_LampCommands {
     my $more = "";
     if ($e->{kind} =~ /^(?:hue|nanoleaf)$/ && $what eq "rgb") {   # there a color contains the brightness, so it is sent along
       my (undef, $p) = WallDisplay_Light($e, $n);
+      $p = $WallDisplay_LastPct{$n} // 0 if $p <= 0;          # off: as bright as before, otherwise it would be 100 %
       $more = " : pct $p" if $p > 0;
     }
     push @l, "set $n $c->{cmd} $x$more";
@@ -848,6 +850,7 @@ sub WallDisplay_RoomState {
     my ($s, $p, %more) = ("offline", -1);
     foreach my $n (@{$e->{members}}) {                        # several lights: on as soon as one is on
       my ($s1, $p1) = WallDisplay_Light($e, $n);
+      $WallDisplay_LastPct{$n} = $p1 if $s1 eq "on" && $p1 > 0;
       if ($s1 eq "wait")  { ($s, $p) = ("wait", 0); last; }
       if ($s1 eq "on")    { $p = $p1 if $s ne "on" || $p1 > $p; $s = "on"; }
       elsif ($s ne "on" && $s1 ne "offline") { $s = $s1; $p = $p1 if $p1 > $p; }
