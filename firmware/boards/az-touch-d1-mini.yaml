@@ -4,6 +4,7 @@
 substitutions:
   board: az-touch-d1-mini
   chip_board: d1_mini
+  backlight_check: "-1"   # always connected
 
 spi:
   clk_pin: GPIO14    # D5

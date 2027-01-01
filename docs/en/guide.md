@@ -205,6 +205,8 @@ If you add or delete `floors` later, the lines in `rooms` must be changed as wel
 
 `attr Panel dim 60` darkens the display when nobody has touched it for 60 seconds, `attr Panel dim 300 0` switches the light off completely after 5 minutes. The first touch only wakes it and switches nothing. Without the attribute it is always bright. Needs firmware 0.10.0 and module 1.3.0.
 
+On the [LOLIN TFT-2.4 with a D1 mini](../../hardware/lolin-tft-2.4-d1-mini.md) this needs a solder bridge. The reading `dimmable` shows whether it is there. With `no` FHEM refuses the attribute and says why.
+
 ### Look
 
 `attr Panel theme light` chooses the look: `dark` (default), `light` for bright rooms, `night` warm and dark for the bedroom, `navy` white on dark blue. Every display has its own attribute. The display changes at once, without a restart.
