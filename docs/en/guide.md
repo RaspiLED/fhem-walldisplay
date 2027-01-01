@@ -133,6 +133,8 @@ Leave the display alone for about 90 seconds afterwards, `usb_setup.py` restarts
 
 **Security:** the setup page only exists in the display's own Wi-Fi, never in your home network. Over USB, anyone who can reach the board can change the settings. The credentials are stored unencrypted in the memory of the board. Anyone holding the board can read them.
 
+**Restart:** `set Panel reboot` restarts the display, `set TYPE=WallDisplay reboot` all of them at once. After about 15 seconds the reading `reboot` says `ok`. Nothing in the house is switched. Needs firmware 0.15.0 and module 1.7.0.
+
 ### Build it yourself
 
 ```bash

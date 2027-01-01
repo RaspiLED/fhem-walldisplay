@@ -86,7 +86,7 @@ static void apply(esphome::ESPHomeOTAComponent *ota) {
   auto &m = pico_mqtt::instance;
   m.configure(v[HOST], atoi(v[PORT].c_str()), v[USER], v[MQTT_PW], v[CLIENT], v[PREFIX]);
   m.set_callbacks([]() { lite::connected(); }, []() { lite::disconnected(); });
-  for (const char *s : {"/plan", "/plan/+", "/state/+", "/alive", "/theme"}) m.subscribe(v[PREFIX] + s, [](const std::string &topic, const std::string &t) { lite::on_message(topic, t); });
+  for (const char *s : {"/plan", "/plan/+", "/state/+", "/alive", "/theme", "/reboot"}) m.subscribe(v[PREFIX] + s, [](const std::string &topic, const std::string &t) { lite::on_message(topic, t); });
   lite::prefix = v[PREFIX]; lite::home_name = v[HOME]; lite::lang = v[LANGUAGE] == "en" ? lite::EN : lite::DE;
   lite::publish = [](const std::string &topic, const std::string &t) { return pico_mqtt::instance.publish(topic, t); };
   lite::mqtt_connected = []() { return pico_mqtt::instance.is_connected(); };

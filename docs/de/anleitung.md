@@ -133,6 +133,8 @@ Danach das Display etwa 90 Sekunden in Ruhe lassen, auch `usb_setup.py` startet 
 
 **Sicherheit:** Die Einrichtungsseite gibt es nur im eigenen WLAN des Displays, nie im Heimnetz. Über USB kann jeder die Einstellungen ändern, der an das Board herankommt. Die Zugangsdaten liegen unverschlüsselt im Speicher des Boards. Wer das Board in der Hand hat, kann sie auslesen.
 
+**Neu starten:** `set Panel reboot` startet das Display neu, `set TYPE=WallDisplay reboot` alle auf einmal. Das Reading `reboot` zeigt nach etwa 15 Sekunden `ok`. Im Haus wird dabei nichts geschaltet. Braucht Firmware 0.15.0 und Modul 1.7.0.
+
 ### Selbst bauen
 
 ```bash

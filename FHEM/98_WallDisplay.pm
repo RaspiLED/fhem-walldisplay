@@ -27,7 +27,7 @@ use HttpUtils;
 
 our (%defs, %attr, %modules, $init_done, $unicodeEncoding, $readingFnAttributes);
 
-my $WallDisplay_Version  = "1.6.1";
+my $WallDisplay_Version  = "1.7.0";
 my $WallDisplay_Protocol = 3;
 my $WallDisplay_MaxBytes = 2048;
 my $WallDisplay_Repo     = "RaspiLED/fhem-walldisplay";   # the only source of set ota
@@ -1493,6 +1493,54 @@ sub WallDisplay_OtaCheck {
   return;
 }
 
+# ---------------------------------------------------------------- Restart
+# The display restarts only if the message names its current start (reading info_boot). So a message that arrives
+# late or was retained by the MQTT server cannot restart it again and again.
+
+sub WallDisplay_Reboot {
+  my ($hash) = @_;
+  my ($name, $io) = ($hash->{NAME}, $hash->{TRANSPORT});
+  my $status = lc(ReadingsVal($io, "status", ""));
+  return "$name is disabled" if IsDisabled($name);
+  return "the display is not connected" if $status ne "online";
+  return "an update is running" if $hash->{helper}{ota} || $hash->{helper}{otaWait};
+  # Restarted too early the display returns to the old firmware
+  return "the display has just got new firmware, wait 90 seconds" if ReadingsVal($name, "ota", "") eq "ok" && ReadingsAge($name, "ota", 999) < 90;
+  return "a self test is running" if $hash->{helper}{test};
+  return "a restart is already running" if $hash->{helper}{reboot};
+  my $boot = ReadingsVal($io, "info_boot", "");
+  return "needs firmware 0.15.0 on the display, it has " . ReadingsVal($io, "info_version", "an unknown one") if $boot eq "";
+  $hash->{helper}{reboot} = { boot => $boot, start => time() };
+  readingsSingleUpdate($hash, "reboot", "running", 1);
+  WallDisplay_Send($hash, "reboot", $boot);
+  InternalTimer(gettimeofday() + 3, "WallDisplay_RebootCheck", "$name:reboot", 0);   # not $hash, a new plan removes its timers
+  return;
+}
+
+# After its start the display reports a new info_boot and how long it has been running
+sub WallDisplay_RebootCheck {
+  my ($name) = split(/:/, $_[0]);
+  my $hash = $defs{$name} or return;
+  my $r  = $hash->{helper}{reboot} or return;
+  my $io = $hash->{TRANSPORT};
+  my ($boot, $sec) = (ReadingsVal($io, "info_boot", ""), time() - $r->{start});
+  my $end;
+  if ($boot ne $r->{boot}) {
+    my $started = time() - ReadingsAge($io, "info_boot", 0) - ReadingsNum($io, "info_uptime", 0);
+    if ($started >= $r->{start} - 2) { $end = "ok"; }
+    else {   # it had restarted unnoticed before and only now told its new id: once more
+      $r->{boot} = $boot;
+      WallDisplay_Send($hash, "reboot", $boot);
+    }
+  }
+  $end //= "failed" if $sec > 90;
+  if (!$end) { InternalTimer(gettimeofday() + 3, "WallDisplay_RebootCheck", $_[0], 0); return; }
+  delete $hash->{helper}{reboot};
+  Log3($name, $end eq "ok" ? 3 : 2, "$name: restart of the display " . ($end eq "ok" ? "ok" : "failed, it did not come back within 90 seconds"));
+  readingsSingleUpdate($hash, "reboot", $end, 1);
+  return;
+}
+
 # ---------------------------------------------------------------- set and get
 
 sub WallDisplay_Set {
@@ -1505,6 +1553,7 @@ sub WallDisplay_Set {
     WallDisplay_Send($hash, "debug", $what eq "on" ? sprintf('{"on":true,"minutes":%d}', $min // 15) : '{"on":false}');
     return;
   }
+  if ($cmd eq "reboot") { return @a ? "Usage: set $name reboot" : WallDisplay_Reboot($hash); }
   if ($cmd eq "update") {
     return "$name is disabled" if IsDisabled($name);
     delete $hash->{helper}{sentRev};
@@ -1525,7 +1574,7 @@ sub WallDisplay_Set {
     my $err = setKeyValue("WallDisplay_ota_$name", "@a" eq "off" ? undef : "@a");
     return ($err ? "Cannot save the password: $err" : undef, 1);   # 1: no event, it would contain the password
   }
-  return "Unknown argument $cmd, choose one of debug:on,off ota otaPassword press selftest update:noArg";
+  return "Unknown argument $cmd, choose one of debug:on,off ota otaPassword press reboot:noArg selftest update:noArg";
 }
 
 sub WallDisplay_Get {
@@ -1597,6 +1646,9 @@ define Panel WallDisplay Display_MQTT</pre>
         <code>get selftest</code>. Needs firmware 0.4.0 and the reading test_report.</li>
     <li><a id="WallDisplay-set-press"></a>press &lt;device&gt; &lt;key&gt;<br>Presses one key on the display, the device is <b>really switched</b>.
         Keys: up, toggle, down (lights), white1 to white4 and color1 to color9 (lamps with white tone or colors), toggle (switches), up, stop, down (shutters), power, minus, plus, mode, fan (climate).</li>
+    <li><a id="WallDisplay-set-reboot"></a>reboot<br>Restarts the display, for all displays at once <code>set TYPE=WallDisplay reboot</code>. It is back after about 15 seconds.
+        Nothing in the house is switched, all settings are kept. Refused while an update or a self test is running and for 90 seconds after an update. Result: reading reboot (running, ok, failed).
+        Needs firmware 0.15.0.</li>
     <li><a id="WallDisplay-set-update"></a>update<br>Reads the attributes again and sends plan and states. Necessary after a <code>reload</code> of the module.</li>
   </ul><br>
   <a id="WallDisplay-get"></a>
@@ -1675,6 +1727,7 @@ attr MyLamp displayName Ceiling</pre>
     <li>dimmable: no if the backlight of the display is not connected and always on. Only the ESP8266 reports it, since firmware 0.14.2</li>
     <li>lastCommand, lastResult: last command of the display and whether it was accepted</li>
     <li>selfTest, selfTestInfo, selfTestErrors: result of the last self test</li>
+    <li>reboot: result of the last <code>set &lt;name&gt; reboot</code></li>
     <li>debug, debugMinutesLeft: remote access for tests</li>
   </ul><br>
   <b>New firmware</b>
@@ -1727,6 +1780,9 @@ define Panel WallDisplay Display_MQTT</pre>
         und <code>get selftest</code>. Braucht Firmware ab 0.4.0 und das Reading test_report.</li>
     <li><a id="WallDisplay-set-press"></a>press &lt;Ger&auml;t&gt; &lt;Taste&gt;<br>Dr&uuml;ckt eine Taste am Display, das Ger&auml;t wird <b>wirklich</b> geschaltet.
         Tasten: up, toggle, down (Licht), white1 bis white4 und color1 bis color9 (Lampen mit Wei&szlig;ton oder Farbe), toggle (Schalter), up, stop, down (Rollladen), power, minus, plus, mode, fan (Klima).</li>
+    <li><a id="WallDisplay-set-reboot"></a>reboot<br>Startet das Display neu, alle Displays auf einmal mit <code>set TYPE=WallDisplay reboot</code>. Nach etwa 15 Sekunden ist es wieder da.
+        Im Haus wird nichts geschaltet, alle Einstellungen bleiben. Abgelehnt, solange ein Update oder ein Selbsttest l&auml;uft und 90 Sekunden nach einem Update. Ergebnis: Reading reboot (running, ok, failed).
+        Braucht Firmware 0.15.0.</li>
     <li><a id="WallDisplay-set-update"></a>update<br>Liest die Attribute neu und sendet Plan und Zust&auml;nde. Nach einem <code>reload</code> des Moduls n&ouml;tig.</li>
   </ul><br>
   <a id="WallDisplay-get"></a>
@@ -1805,6 +1861,7 @@ attr MyLamp displayName Decke</pre>
     <li>dimmable: no, wenn die Beleuchtung des Displays nicht angeschlossen und immer an ist. Meldet nur der ESP8266, seit Firmware 0.14.2</li>
     <li>lastCommand, lastResult: letzter Befehl vom Display und ob er angenommen wurde</li>
     <li>selfTest, selfTestInfo, selfTestErrors: Ergebnis des letzten Selbsttests</li>
+    <li>reboot: Ergebnis des letzten <code>set &lt;Name&gt; reboot</code></li>
     <li>debug, debugMinutesLeft: Testzugang des Displays</li>
   </ul><br>
   <b>Neue Firmware</b>

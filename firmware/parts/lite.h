@@ -26,7 +26,7 @@ using esphome::display::Display;
 using esphome::display::TextAlign;
 
 static const char *const LOG = "lite";
-static const char *const FIRMWARE = "0.14.2";   // the same as in rooms.h
+static const char *const FIRMWARE = "0.15.0";   // the same as in rooms.h
 static const char *board = "";
 static const int VERSION = 3, MAX_FLOORS = 10, MAX_ROOMS = 24, MAX_PER_ROOM = 16, MAX_ELEMENTS = 128, MAX_BYTES = 2048, MIN_BLOCK = 2500;
 static const uint32_t PENDING_MS = 30000, COLLECT_MS = 1200, ALIVE_MS = 150000, HOLD_MS = 600;
@@ -701,6 +701,18 @@ static void on_state(const std::string &id, const std::string &t) {
   follow_lamp();
 }
 
+// Id of this start, also sent in info. <p>/reboot must name it: a retained or late message then cannot restart the display again and again
+static const std::string &boot_id() {
+  static std::string id;
+  if (id.empty()) { char b[12]; snprintf(b, sizeof(b), "b%08x", (unsigned) esphome::random_uint32()); id = b; }
+  return id;
+}
+static bool reboot_due = false;
+static void on_reboot(const std::string &t) {
+  if (t == boot_id()) { reboot_due = true; ESP_LOGW(LOG, "Restart from home"); }
+  else info_due = true;   // home does not know this start yet, tell it
+}
+
 static void on_message(const std::string &topic, const std::string &t) {
   std::string rest = topic.substr(std::min(topic.size(), prefix.size() + 1)), bad;
   if (t.size() > MAX_BYTES) return;
@@ -733,6 +745,7 @@ static void on_message(const std::string &topic, const std::string &t) {
     }
   } else if (rest.rfind("state/", 0) == 0) on_state(rest.substr(6), t);
   else if (rest == "theme") { if (t.size() <= 1000 && themes::read(t)) { dirty = true; info_due = true; } }
+  else if (rest == "reboot") on_reboot(t);
   else if (rest == "alive") last_alive = esphome::millis() | 1;
   if (!bad.empty()) drop_plan(bad);
 }
@@ -767,6 +780,7 @@ static void loop() {
 }
 // Once per second. weekday 0 = Sunday, ts = 0 while the clock is not set
 static void tick(int64_t ts, int hour, int minute, int weekday, int day, int month, bool wifi, const std::string &address, int signal) {
+  if (reboot_due) esphome::App.safe_reboot();   // not in on_message, the MQTT client is still busy there
   if ((ts > 0) != (now_ts > 0) || minute != now_minute || wifi != wifi_ok || address != ip) dirty = true;
   static int count = 0;
   if (++count % 5 == 0 && tab == STATUS) dirty = true;
@@ -777,7 +791,8 @@ static void tick(int64_t ts, int hour, int minute, int weekday, int day, int mon
   if (dims && !dimmed && !down && now - last_touch >= (uint32_t) plan.dim_after * 1000) { dimmed = true; backlight(plan.dim_to); }
   if (info_due && !ip.empty() && mqtt_connected()) {
     info_due = false;
-    publish(prefix + "/info", "{\"ip\":\"" + ip + "\",\"version\":\"" + FIRMWARE + "\",\"board\":\"" + board + "\",\"dimmable\":" + (can_dim ? "true" : "false") + ",\"debug\":false,\"minutes_left\":0,\"theme\":\"" + themes::now.name + "\",\"themes\":\"" + themes::names() + "\"}");
+    publish(prefix + "/info", "{\"ip\":\"" + ip + "\",\"version\":\"" + FIRMWARE + "\",\"board\":\"" + board + "\",\"dimmable\":" + (can_dim ? "true" : "false") + ",\"debug\":false,\"minutes_left\":0,\"theme\":\"" + themes::now.name + "\",\"themes\":\"" + themes::names() + "\"" +
+            ",\"boot\":\"" + boot_id() + "\",\"uptime\":" + std::to_string(esphome::millis() / 1000) + "}");
   }
   if (incoming_since && now - incoming_since >= 15000) {
     if (++attempts > 3) { drop_plan("incomplete"); return; }
