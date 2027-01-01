@@ -59,7 +59,7 @@ Nothing has to be retained. Order after `hello` = `all`: theme, overview, all ro
 | `color` | only `light`, optional: `true` if the lamp can show colors |
 | `colors` | only `light` with `color`, optional: color keys of its own instead of those in the overview |
 | `ct`, `whites` | only `light`, optional: range of the white in kelvin, e.g. `"ct":[2200,6500]`, and up to 4 keys inside it, e.g. `"whites":[2200,2800,3900,6500]` |
-| `lamp` | only `switch` and `guarded_switch`, optional: `true` counts it as a light on the home page, otherwise it is counted as a device. Since firmware 0.8.0, older ones ignore it |
+| `lamp` | only `switch` and `guarded_switch`, optional: `true` counts it as a light in the overview of the house, otherwise it is counted as a device. Since firmware 0.8.0, older ones ignore it |
 | `max_age` | read-only types: seconds after which a value is shown in grey. Optional, 0 or missing: never |
 
 Limits: 10 floors, 24 rooms, 16 elements per room, 128 elements in total. The order in the plan is the order on the display: lights and switches, then climate, then shutters. Climate and shutters start a page of their own.

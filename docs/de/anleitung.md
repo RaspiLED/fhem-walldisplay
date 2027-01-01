@@ -285,7 +285,9 @@ Braucht Firmware 0.13.0 und Modul 1.5.0. Das Display am ESP8266 hat nur 256 Farb
 
 Ohne Gäste-WLAN zeigt die Startseite eine Übersicht aus den Geräten, die das Display ohnehin kennt: wie viele Lichter, andere Geräte und Klimageräte an sind, wie viele Rollläden offen sind (auch teilweise), danach Türen, Tore und Verbrauch aus `displayMonitor`. Fehlen Wetter und Außentemperatur, ist die Uhr größer. Es wird nur angezeigt, schalten kann man dort nichts.
 
-Platz ist für sieben Zeilen. Gibt es mehr, stehen offene Türen und Tore vorn. Ein Schalter zählt als Lampe, wenn in seinem Namen „Licht“, „Lampe“ oder „Leuchte“ vorkommt, sonst als Gerät. `displayOptions light=1` oder `light=0` ändert das. Dafür braucht es Firmware 0.8.0 und Modul 1.2.0.
+Mit Gäste-WLAN steht auf der Startseite der QR-Code. Die Übersicht hat dann eine eigene Seite „Haus“ gleich rechts daneben, ab Firmware 0.14.1. Der ESP8266 zeigt kein Gäste-WLAN, dort bleibt sie immer auf der Startseite.
+
+Platz ist für sieben Zeilen, auf der eigenen Seite für zehn. Gibt es mehr, stehen offene Türen und Tore vorn. Ein Schalter zählt als Lampe, wenn in seinem Namen „Licht“, „Lampe“ oder „Leuchte“ vorkommt, sonst als Gerät. `displayOptions light=1` oder `light=0` ändert das. Dafür braucht es Firmware 0.8.0 und Modul 1.2.0.
 
 ## 5. Selbsttest
 

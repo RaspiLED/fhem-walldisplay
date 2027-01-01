@@ -286,7 +286,9 @@ Needs firmware 0.13.0 and module 1.5.0. On the ESP8266 the display has only 256 
 
 Without guest Wi-Fi the home page shows an overview, made from the devices the display knows anyway: how many lights, other devices and air conditioners are on, how many shutters are open (partly open counts), then doors, gates and power from `displayMonitor`. Without weather and outdoor temperature the clock is larger. It only shows, nothing can be switched there.
 
-There is room for seven lines. If there are more, open doors and gates come first. A switch counts as a lamp if its name contains "light" or "lamp", otherwise as a device. `displayOptions light=1` or `light=0` changes that. This needs firmware 0.8.0 and module 1.2.0.
+With guest Wi-Fi the home page shows the QR code. The overview then has its own page "House" right next to it, since firmware 0.14.1. The ESP8266 shows no guest Wi-Fi, there it always stays on the home page.
+
+There is room for seven lines, for ten on its own page. If there are more, open doors and gates come first. A switch counts as a lamp if its name contains "light" or "lamp", otherwise as a device. `displayOptions light=1` or `light=0` changes that. This needs firmware 0.8.0 and module 1.2.0.
 
 ## 5. Self test
 

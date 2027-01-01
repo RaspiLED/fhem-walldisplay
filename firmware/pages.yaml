@@ -7,7 +7,7 @@ esphome:
       then:
       - lambda: |-
           rooms::place_guest(id(guest_paper), id(guest_qr), id(guest_ssid), id(guest_pw), id(guest_until));
-          rooms::build(id(tiles), id(t_home), id(t_room), id(t_list), id(t_watch), id(t_status),
+          rooms::build(id(tiles), id(t_home), id(t_house), id(t_room), id(t_list), id(t_watch), id(t_status),
                        rooms::Fonts{id(font_title)->get_lv_font(), id(font_clock)->get_lv_font(), id(font_big)->get_lv_font(), id(font_weather)->get_lv_font(),
                                     id(font_small)->get_lv_font(), id(font_clock_large)->get_lv_font(), id(font_symbols)->get_lv_font(), &lv_font_montserrat_${(20 * zoom) | round | int},
                                     id(logo)->get_lv_image_dsc(), settings::v[settings::SOURCE].c_str()},
@@ -152,7 +152,7 @@ lvgl:
             scrollbar_mode: "OFF"
             on_value:
               - lambda: |-
-                  rooms::tile_changed(tile == id(t_home) ? rooms::HOME : tile == id(t_list) ? rooms::LIST : tile == id(t_room) ? rooms::ROOM : tile == id(t_watch) ? rooms::WATCH : rooms::STATUS);
+                  rooms::tile_changed(tile == id(t_home) ? rooms::HOME : tile == id(t_house) ? rooms::HOUSE : tile == id(t_list) ? rooms::LIST : tile == id(t_room) ? rooms::ROOM : tile == id(t_watch) ? rooms::WATCH : rooms::STATUS);
             tiles:
               - id: t_home
                 row: 0
@@ -161,12 +161,33 @@ lvgl:
                 bg_color: 0x000000
                 bg_opa: COVER
                 widgets:
-                  # Top: clock, date and weather (parts/rooms.h). Bottom: white for the QR code. Without guest Wi-Fi an overview of the house. Sizes and places come from parts/rooms.h
+                  # Top: clock, date and weather (parts/rooms.h). Bottom: white for the QR code. Without guest Wi-Fi an overview of the house, otherwise it has a page of its own. Sizes and places come from parts/rooms.h
                   - obj: {id: guest_paper, hidden: true, bg_color: 0xFFFFFF, bg_opa: COVER, border_width: 0, radius: 0, pad_all: 0, scrollable: false}
                   - qrcode: {id: guest_qr, size: 148, dark_color: 0x000000, light_color: 0xFFFFFF, text: "empty", hidden: true}
                   - label: {id: guest_ssid, text: "", text_color: 0x000000}
                   - label: {id: guest_pw, text: "", text_color: 0x000000}
                   # A tap anywhere on the home page turns the page
+                  - obj:
+                      width: 100%
+                      height: 100%
+                      bg_opa: TRANSP
+                      border_width: 0
+                      radius: 0
+                      pad_all: 0
+                      scrollable: false
+                      on_short_click:
+                        - script.execute: {id: turn_page, by: 1}
+                  - !include {file: parts/arrow-left.yaml}
+                  - !include {file: parts/arrow-right.yaml}
+              # Overview of the house, only with guest Wi-Fi. The places of all tiles come from parts/rooms.h
+              - id: t_house
+                row: 0
+                column: 4
+                dir: HOR
+                bg_color: 0x000000
+                bg_opa: COVER
+                widgets:
+                  # A tap anywhere on this page turns the page
                   - obj:
                       width: 100%
                       height: 100%

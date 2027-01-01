@@ -26,7 +26,7 @@ using esphome::display::Display;
 using esphome::display::TextAlign;
 
 static const char *const LOG = "lite";
-static const char *const FIRMWARE = "0.14.0";   // the same as in rooms.h
+static const char *const FIRMWARE = "0.14.1";   // the same as in rooms.h
 static const char *board = "";
 static const int VERSION = 3, MAX_FLOORS = 10, MAX_ROOMS = 24, MAX_PER_ROOM = 16, MAX_ELEMENTS = 128, MAX_BYTES = 2048, MIN_BLOCK = 2500;
 static const uint32_t PENDING_MS = 30000, COLLECT_MS = 1200, ALIVE_MS = 150000, HOLD_MS = 600;

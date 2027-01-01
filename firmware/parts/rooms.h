@@ -32,7 +32,7 @@ namespace rooms {
 
 static const char *const LOG = "rooms";
 static const int VERSION = 3;
-static const char *const FIRMWARE = "0.14.0";
+static const char *const FIRMWARE = "0.14.1";
 static std::string board;   // name of the board file, tells FHEM which file is the right one for an update
 static const int MAX_FLOORS = 10, MAX_ROOMS = 24, MAX_PER_ROOM = 16, MAX_ELEMENTS = 128, MAX_BYTES = 2048;
 
@@ -91,7 +91,8 @@ static int room_paged() { return height() - page_top() - px(58); }    // the sam
 static const int N_SLOTS = 12, N_LIST = 12, N_HOME = 12;              // at most, how many fit:
 static int n_slots() { return std::clamp((room_single() + gap()) / (px(36) + gap()), 1, N_SLOTS); }
 static int n_list() { return std::clamp((height() - px(53)) / px(43), 3, N_LIST); }
-static int n_home() { return std::clamp((height() - px(138)) / px(26), 1, N_HOME); }
+static int n_home() { return std::clamp((height() - px(138)) / px(26), 1, N_HOME); }          // overview of the house below clock and weather
+static int n_house() { return std::clamp((height() - page_top()) / px(26), 1, N_HOME); }       // the same on a page of its own
 static const int BACK = -1, MORE = -2;
 struct View { lv_obj_t *title, *foot, *foot_t; Slot slot[N_SLOTS]; int room = 0, page = 0; };
 static View view, watch;   // room page and read-only page
@@ -112,27 +113,37 @@ static void close_lamp() {   // also from a key on the page itself, so it is del
   if (lamp.box) { lv_obj_add_flag(lamp.box, LV_OBJ_FLAG_HIDDEN); forget(lamp.box); lv_obj_delete_async(lamp.box); }
   lamp.box = lamp.area = lamp.ask = nullptr; lamp.e = -1; lamp.sliding = false; lamp.until = 0;
 }
-static lv_obj_t *list_title, *list_b[N_LIST], *list_t[N_LIST], *tiles_, *tile_[2];   // tile_: list of rooms and room
+static lv_obj_t *list_title, *list_b[N_LIST], *list_t[N_LIST], *tiles_;
 static int list_target[N_LIST], list_floor = -1, list_page = 0, tile = 0;
-// Home page without guest Wi-Fi: one line per kind of device, below them doors, gates and power
+// Overview of the house: one line per kind of device, below them doors, gates and power.
+// It lies on the home page, or on a page of its own if the guest Wi-Fi takes that place
 struct HomeLine { lv_obj_t *icon, *label; };
-struct HomePage { HomeLine line[N_HOME]; lv_obj_t *wait, *logo; };
+struct HomePage { HomeLine line[N_HOME]; lv_obj_t *title, *wait, *logo; };
 static HomePage house;
 static bool guest_on = false, guest_waits = false, got_state = false;   // got_state: at least one room has reported since the connection
 struct StatusPage { lv_obj_t *title, *clock, *date, *icon, *temp, *source, *ip, *wifi, *mqtt, *home, *version, *plan; };
 
-// Pages in order: home (clock, weather, guest QR code), list of rooms, read-only page, technical status.
+// Pages in order: home (clock, weather, guest QR code), house (only with guest Wi-Fi), list of rooms, read-only page, technical status.
 // The room lies below the list, so it is only reached by choosing it there.
-enum { HOME, LIST, ROOM, WATCH, STATUS, N_TILES };
-static const uint8_t TILE_POS[N_TILES][2] = {{0, 0}, {1, 0}, {1, 1}, {2, 0}, {3, 0}};
+enum { HOME, HOUSE, LIST, ROOM, WATCH, STATUS, N_TILES };
+static lv_obj_t *tile_[N_TILES];
 // With a single room the list of rooms would only be in the way. The two tiles change places then, and the list cannot be reached
 static bool single = false;
-static int place(int k) { return single && k == ROOM ? LIST : single && k == LIST ? ROOM : k; }
+static int row(int k) { return k == (single ? LIST : ROOM); }
+static int column(int k) {
+  if (k == HOUSE) return guest_on ? 1 : 4;   // without guest Wi-Fi hidden behind the last page
+  return (k == HOME ? 0 : k == WATCH ? 2 : k == STATUS ? 3 : 1) + (guest_on && k != HOME);
+}
+static void visible(lv_obj_t *o, bool yes);
+static void place_tiles() {
+  visible(tile_[HOUSE], guest_on);   // LVGL does not scroll to hidden pages
+  for (int k = 0; k < N_TILES; k++) lv_obj_set_pos(tile_[k], lv_pct(column(k) * 100), lv_pct(row(k) * 100));
+}
 static void keep_direction() { if (single) lv_obj_set_scroll_dir(tiles_, LV_DIR_HOR); }   // the tile of the room only knows the way up to the list
 static void tile_changed(int k);
 static void show_tile(int k) {
   if (single && k == LIST) k = ROOM;
-  lv_tileview_set_tile_by_index(tiles_, TILE_POS[place(k)][0], TILE_POS[place(k)][1], LV_ANIM_OFF); keep_direction();
+  lv_tileview_set_tile_by_index(tiles_, column(k), row(k), LV_ANIM_OFF); keep_direction();
 }
 static StatusPage status;
 static std::string home_name, prefix, plan_problem, weather;
@@ -662,7 +673,7 @@ struct HouseLine { const char *icon; std::string text; Role color; bool active; 
 static bool stale(const Element &x) { return x.max_age > 0 && now_ts > 0 && x.st.ts > 0 && now_ts - x.st.ts > x.max_age; }
 
 static std::vector<HouseLine> house_lines() {
-  const int WIDTH = width() - px(38), lines = n_home();
+  const int WIDTH = width() - px(38), lines = guest_on ? n_house() : n_home();
   enum { LAMPS, DEVICES, SHUTTERS, CLIMATES, GROUPS };
   static const char *const ICON[GROUPS] = {"\uE0F0", "\uE63C", "\uEC12", "\uE1FF"};
   static const Text NONE_T[GROUPS] = {T_LIGHTS_OFF, T_DEVICES_OFF, T_SHUTTERS_CLOSED, T_CLIMATE_OFF},
@@ -708,29 +719,41 @@ static std::vector<HouseLine> house_lines() {
 }
 
 static void paint_house() {
-  // Without weather the clock gets its place. With guest Wi-Fi everything stays where it is.
+  // Without weather the clock gets its place. With guest Wi-Fi it stays where it is.
   bool large = !guest_on && !*icon_of(weather) && std::isnan(outdoor);
   lv_obj_set_style_text_font(status.clock, large ? fonts.clock_large : fonts.clock, 0);
   lv_obj_align(status.clock, LV_ALIGN_TOP_MID, 0, px(large ? 40 : 5));
   lv_obj_align(status.date, LV_ALIGN_TOP_MID, 0, px(large ? 106 : 47));
   visible(status.source, !large);
   std::vector<HouseLine> l;
-  if (!guest_on && got_state) l = house_lines();
-  for (int i = 0; i < n_home(); i++) {
+  if (got_state) l = house_lines();
+  for (int i = 0; i < n_house(); i++) {
     bool used = i < (int) l.size();
     auto &h = house.line[i];
     visible(h.icon, used); visible(h.label, used);
     if (!used) continue;
-    int y = px(large ? 138 : 130) + i * px(26);
+    int y = (guest_on ? page_top() : px(large ? 138 : 130)) + i * px(26);
     lv_obj_set_pos(h.icon, px(8), y); lv_obj_set_pos(h.label, px(34), y);
     lv_label_set_text(h.icon, l[i].icon); set_color(h.icon, l[i].active ? themes::ACCENT : themes::DIM);
     set_text(h.label, l[i].text); set_color(h.label, l[i].color);
   }
-  visible(house.wait, !guest_on && l.empty());
+  set_text(house.title, text(T_HOUSE));
+  visible(house.wait, l.empty());
   visible(house.logo, guest_on ? guest_waits : l.empty());   // also in the place of the QR code until the time is known
   set_text(house.wait, got_state ? text(T_NO_VALUES) : waiting());
 }
-static void set_guest(bool on, bool waits) { guest_on = on; guest_waits = waits; paint_house(); }
+static void set_guest(bool on, bool waits) {
+  guest_waits = waits;
+  if (on != guest_on) {
+    int here = tile == HOUSE ? HOME : tile;
+    guest_on = on; place_tiles();
+    for (int i = 0; i < n_house(); i++) for (auto *o : {house.line[i].icon, house.line[i].label}) lv_obj_set_parent(o, tile_[on ? HOUSE : HOME]);
+    lv_obj_set_parent(house.wait, tile_[on ? HOUSE : HOME]);
+    lv_obj_align(house.wait, LV_ALIGN_TOP_MID, 0, on ? page_top() : px(274));
+    show_tile(here); tile_changed(here);   // LVGL says nothing if it need not scroll
+  }
+  paint_house();
+}
 
 static void paint_weather() {
   const char *i = icon_of(weather); bool icon = *i != 0;
@@ -942,7 +965,7 @@ static void activate(Plan &p) {
   int here = tile; bool one = plan.rooms.size() - (plan.monitor >= 0) == 1;
   if (one != single) {
     single = one;
-    for (int k : {LIST, ROOM}) lv_obj_set_pos(tile_[k == ROOM], lv_pct(TILE_POS[place(k)][0] * 100), lv_pct(TILE_POS[place(k)][1] * 100));
+    place_tiles();
     if (here == LIST || here == ROOM) { show_tile(here); tile_changed(single ? ROOM : here); }   // LVGL says nothing if it need not scroll
   }
   open_room(target); choose_floor(-1);
@@ -1203,7 +1226,7 @@ static void turn(int by) {
   int k = tile;
   if (tile == ROOM && lamp.e >= 0) { close_lamp(); show(view); if (by < 0) return; }   // from the lamp back to the room
   if (tile == ROOM && by < 0 && !single) k = LIST;   // back to where the room was chosen
-  else do k = (k + by + N_TILES) % N_TILES; while (k == (single ? LIST : ROOM) || (k == WATCH && plan.monitor < 0));
+  else do k = (k + by + N_TILES) % N_TILES; while (k == (single ? LIST : ROOM) || (k == WATCH && plan.monitor < 0) || (k == HOUSE && !guest_on));
   show_tile(k);
 }
 
@@ -1319,11 +1342,13 @@ static void build_lamp() {
   lamp.down = key(lamp.box, w - b, px(40), b, px(42), themes::KEY, lamp_click, 5, false, lamp_keys, LV_SYMBOL_DOWN, nullptr);
 }
 
-static void build(lv_obj_t *tiles, lv_obj_t *t_home, lv_obj_t *t_room, lv_obj_t *t_list, lv_obj_t *t_watch, lv_obj_t *t_status, const Fonts &f,
+static void build(lv_obj_t *tiles, lv_obj_t *t_home, lv_obj_t *t_house, lv_obj_t *t_room, lv_obj_t *t_list, lv_obj_t *t_watch, lv_obj_t *t_status, const Fonts &f,
                   MqttClient *mqtt, const std::string &home, std::function<void()> on_language) {
-  tiles_ = tiles; tile_[0] = t_list; tile_[1] = t_room; mqtt_ = mqtt; home_name = home; language_changed = on_language;
+  tiles_ = tiles; mqtt_ = mqtt; home_name = home; language_changed = on_language;
   prefix = mqtt->get_topic_prefix().c_str(); fonts = f;
-  for (auto *o : {lv_obj_get_parent(tiles), tiles, t_home, t_room, t_list, t_watch, t_status}) {
+  tile_[HOME] = t_home; tile_[HOUSE] = t_house; tile_[LIST] = t_list; tile_[ROOM] = t_room; tile_[WATCH] = t_watch; tile_[STATUS] = t_status;
+  place_tiles();
+  for (auto *o : {lv_obj_get_parent(tiles), tiles, t_home, t_house, t_room, t_list, t_watch, t_status}) {
     set_bg(o, themes::BACKGROUND);
     for (int i = 0; i < (int) lv_obj_get_child_count(o); i++)   // the arrows from pages.yaml
       if (lv_obj_check_type(lv_obj_get_child(o, i), &lv_button_class)) set_color(lv_obj_get_child(o, i), themes::TEXT);
@@ -1354,7 +1379,8 @@ static void build(lv_obj_t *tiles, lv_obj_t *t_home, lv_obj_t *t_room, lv_obj_t 
   status.temp = label_at(t_home, f.big, LV_ALIGN_TOP_MID, 0, px(68));
   status.source = label_at(t_home, f.small, LV_ALIGN_TOP_MID, 0, px(110));
   set_text(status.source, f.source); set_color(status.source, themes::DIM);
-  for (int i = 0; i < n_home(); i++) { auto &h = house.line[i]; h.icon = label(t_home, "", f.symbols); h.label = label(t_home, "", nullptr); }
+  house.title = label_at(t_house, f.title, LV_ALIGN_TOP_MID, 0, px(14));
+  for (int i = 0; i < n_house(); i++) { auto &h = house.line[i]; h.icon = label(t_home, "", f.symbols); h.label = label(t_home, "", nullptr); }
   house.logo = lv_image_create(t_home); lv_image_set_src(house.logo, f.logo); lv_obj_align(house.logo, LV_ALIGN_TOP_MID, 0, px(138));
   house.wait = label_at(t_home, nullptr, LV_ALIGN_TOP_MID, 0, px(274)); set_color(house.wait, themes::DIM);
   lv_obj_t **rows[] = {&status.ip, &status.wifi, &status.mqtt, &status.home, &status.version, &status.plan};

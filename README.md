@@ -29,7 +29,7 @@ Next step: [install the firmware](docs/en/guide.md#3-install-the-firmware). The 
 ## What it can do
 
 - Home page with clock, date, weather, outdoor temperature and a QR code for the guest Wi-Fi
-- Without guest Wi-Fi the home page shows the house at a glance: lights on, shutters open, garage door closed
+- The house at a glance: lights on, shutters open, garage door closed. On the home page without guest Wi-Fi, otherwise on its own page next to it
 - Supported boards from 1.47 to 3.5 inch, the pages adapt to the size of the display
 - Also for the ESP8266, in a [slim version](#esp8266) with pages of its own
 - Rooms, with or without floors, with lights (on/off, dimmable, white tone, colors), switches, shutters and air conditioners

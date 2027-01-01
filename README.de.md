@@ -29,7 +29,7 @@ So geht es weiter: [Firmware aufspielen](docs/de/anleitung.md#3-firmware-aufspie
 ## Was es kann
 
 - Startseite mit Uhr, Datum, Wetter, Außentemperatur und QR-Code für das Gäste-WLAN
-- Ohne Gäste-WLAN zeigt die Startseite das Haus auf einen Blick: Lichter an, Rollläden offen, Garagentor zu
+- Das Haus auf einen Blick: Lichter an, Rollläden offen, Garagentor zu. Ohne Gäste-WLAN auf der Startseite, sonst auf einer eigenen Seite daneben
 - Unterstützte Boards von 1,47 bis 3,5 Zoll, die Seiten passen sich der Displaygröße an
 - Auch für den ESP8266, in einer [schlanken Fassung](#esp8266) mit eigenen Seiten
 - Räume, mit oder ohne Etagen, mit Licht (dimmbar), Schaltern, Rollläden und Klimaanlagen
