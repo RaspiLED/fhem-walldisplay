@@ -7,7 +7,7 @@
 Ein kleines Touch-Display für die Wand, das die Räume eines [FHEM](https://fhem.de/)-Hauses zeigt und steuert. Es besteht aus zwei Teilen:
 
 - **`98_WallDisplay.pm`**, ein FHEM-Modul. Räume und Geräte werden über Attribute ausgewählt, programmieren muss man nichts.
-- **Firmware** für das Display auf Basis von [ESPHome](https://esphome.io/). Sie weiß nichts über das Haus. Räume, Namen und Zustände kommen über MQTT, eine neue Lampe braucht also nie eine neue Firmware.
+- **Firmware** für Displays mit ESP32 oder ESP8266 auf Basis von [ESPHome](https://esphome.io/). Sie weiß nichts über das Haus. Räume, Namen und Zustände kommen über MQTT, eine neue Lampe braucht also nie eine neue Firmware.
 
 ![Seiten des Displays mit dem Demohaus](docs/images/pages-de.png)
 
@@ -15,7 +15,7 @@ Ein kleines Touch-Display für die Wand, das die Räume eines [FHEM](https://fhe
 
 ## Download
 
-**[Fertige Firmware herunterladen](https://github.com/RaspiLED/fhem-walldisplay/releases/latest)**, dort unten unter „Assets“. Der Link führt immer zur neuesten Version. Für jedes ESP32-Board aus der [Liste](#unterstützte-hardware) gibt es eine eigene Datei:
+**[Fertige Firmware herunterladen](https://github.com/RaspiLED/fhem-walldisplay/releases/latest)**, dort unten unter „Assets“. Der Link führt immer zur neuesten Version. Für jedes Board aus der [Liste](#unterstützte-hardware) außer dem Pico gibt es eine eigene Datei:
 
 | Datei | Wofür |
 |---|---|
@@ -30,7 +30,8 @@ So geht es weiter: [Firmware aufspielen](docs/de/anleitung.md#3-firmware-aufspie
 
 - Startseite mit Uhr, Datum, Wetter, Außentemperatur und QR-Code für das Gäste-WLAN
 - Ohne Gäste-WLAN zeigt die Startseite das Haus auf einen Blick: Lichter an, Rollläden offen, Garagentor zu
-- Fünf unterstützte Boards von 1,47 bis 3,5 Zoll, die Seiten passen sich der Displaygröße an
+- Unterstützte Boards von 1,47 bis 3,5 Zoll, die Seiten passen sich der Displaygröße an
+- Auch für den ESP8266, in einer [schlanken Fassung](#esp8266) mit eigenen Seiten
 - Räume, mit oder ohne Etagen, mit Licht (dimmbar), Schaltern, Rollläden und Klimaanlagen
 - Schalter, die nicht aus Versehen ausgehen dürfen, zum Beispiel ein 3D-Drucker: aus nur mit langem Druck
 - Eine reine Anzeigeseite für Türen, Tore, Bewegung und Leistung
@@ -50,10 +51,22 @@ So geht es weiter: [Firmware aufspielen](docs/de/anleitung.md#3-firmware-aufspie
 | [WT32-SC01 Plus](hardware/wt32-sc01-plus.de.md) | 320 x 480, Touch | noch nicht auf echtem Gerät getestet, Tester willkommen |
 | [LOLIN TFT-2.4 mit ESP32-S3](hardware/lolin-tft-2.4-esp32-s3.de.md) | 240 x 320, Touch | noch nicht auf echtem Gerät getestet. LOLIN S3 mini aufstecken oder ein anderes ESP32-S3-Board verdrahten |
 | [LOLIN TFT-2.4 mit D1 mini (ESP8266)](hardware/lolin-tft-2.4-d1-mini.de.md) | 240 x 320, Touch | schlanke Fassung, Einrichtung nur über USB. Test läuft noch |
+| [AZ-Touch mit D1 mini (ESP8266)](hardware/az-touch-d1-mini.de.md) | 240 x 320, Touch | schlanke Fassung, noch nicht auf echtem Gerät getestet, Tester willkommen |
 | [ESP32-S3 ohne Display](firmware/boards/esp32-s3-no-display.yaml) | keins, kein Touch | nur zum Testen von WLAN, MQTT und Updates. Jeder ESP32-S3 mit mindestens 4 MB Flash |
 | [Pico-ResTouch-LCD-3.5 mit Raspberry Pi Pico W](hardware/pico-restouch-lcd-3.5.de.md) | 320 x 480, Touch | noch nicht auf echtem Gerät getestet, selbst bauen, ohne Einrichtungsseite |
 
 Ein anderes Board braucht eine weitere Datei in [`firmware/boards`](firmware/boards), siehe [Anleitung](docs/de/anleitung.md#anderes-board).
+
+## ESP8266
+
+![Testraum auf dem D1 mini mit LOLIN TFT-2.4](docs/images/esp8266-240x320-de.png)
+
+Der ESP8266 hat für die normale Oberfläche zu wenig Speicher. Die schlanke Fassung zeichnet deshalb eigene, einfachere Seiten, spricht aber mit demselben FHEM-Modul: Attribute, Räume und `set Panel ota` sind gleich.
+
+- **Dabei:** Haus auf einen Blick mit Uhr und Wetter, Räume und Etagen, Licht, Schalter, Rollläden, Klima, Anzeigeseite, Status, Updates über WLAN
+- **Nicht dabei:** Gäste-WLAN mit QR-Code, Einrichtung mit dem Handy (nur über USB), Wischen, Selbsttest
+
+Dateien und Anschlüsse stehen bei den Boards: [D1 mini mit LOLIN TFT-2.4](hardware/lolin-tft-2.4-d1-mini.de.md) und [AZ-Touch mit D1 mini](hardware/az-touch-d1-mini.de.md).
 
 ## Loslegen
 

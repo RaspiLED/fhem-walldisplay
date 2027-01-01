@@ -28,7 +28,7 @@ Home page with clock, weather and the house at a glance, floors and rooms, light
 
 **What is missing compared to the ESP32**
 
-- Guest Wi-Fi with QR code, swiping, self test and screenshots.
+- Guest Wi-Fi with QR code, swiping and the self test.
 - Setup only over USB, not with a phone.
 - Rooms and devices are not stored, after a restart they come from FHEM again.
 - Dimming (attribute `dim`) only works if TFT_LED is connected to D1 on the back of the display. Otherwise the light stays on.

@@ -7,7 +7,7 @@
 A small touch display for the wall that shows and controls the rooms of a [FHEM](https://fhem.de/) home. It has two parts:
 
 - **`98_WallDisplay.pm`**, a FHEM module. Rooms and devices are chosen with attributes, nothing has to be programmed.
-- **Firmware** for the display, based on [ESPHome](https://esphome.io/). It knows nothing about the house. Rooms, names and states arrive over MQTT, so a new lamp never needs a new firmware.
+- **Firmware** for the display, for the ESP32 and ESP8266, based on [ESPHome](https://esphome.io/). It knows nothing about the house. Rooms, names and states arrive over MQTT, so a new lamp never needs a new firmware.
 
 ![Pages of the display with the example house](docs/images/pages-en.png)
 
@@ -15,7 +15,7 @@ A small touch display for the wall that shows and controls the rooms of a [FHEM]
 
 ## Download
 
-**[Download the ready-made firmware](https://github.com/RaspiLED/fhem-walldisplay/releases/latest)**, at the bottom under "Assets". The link always leads to the latest version. Every ESP32 board in the [list](#supported-hardware) has a file of its own:
+**[Download the ready-made firmware](https://github.com/RaspiLED/fhem-walldisplay/releases/latest)**, at the bottom under "Assets". The link always leads to the latest version. Every board in the [list](#supported-hardware) except the Pico has a file of its own:
 
 | File | What for |
 |---|---|
@@ -30,7 +30,8 @@ Next step: [install the firmware](docs/en/guide.md#3-install-the-firmware). The 
 
 - Home page with clock, date, weather, outdoor temperature and a QR code for the guest Wi-Fi
 - Without guest Wi-Fi the home page shows the house at a glance: lights on, shutters open, garage door closed
-- Five supported boards from 1.47 to 3.5 inch, the pages adapt to the size of the display
+- Supported boards from 1.47 to 3.5 inch, the pages adapt to the size of the display
+- Also for the ESP8266, in a [slim version](#esp8266) with pages of its own
 - Rooms, with or without floors, with lights (dimmable), switches, shutters and air conditioners
 - Switches that must not go off by accident, for example a 3D printer: off only with a long press
 - A read-only page for doors, gates, motion and power
@@ -50,10 +51,22 @@ Next step: [install the firmware](docs/en/guide.md#3-install-the-firmware). The 
 | [WT32-SC01 Plus](hardware/wt32-sc01-plus.md) | 320 x 480, touch | not tested on a real board yet, testers welcome |
 | [LOLIN TFT-2.4 with an ESP32-S3](hardware/lolin-tft-2.4-esp32-s3.md) | 240 x 320, touch | not tested on a real board yet. Plug in a LOLIN S3 mini or wire up another ESP32-S3 board |
 | [LOLIN TFT-2.4 with a D1 mini (ESP8266)](hardware/lolin-tft-2.4-d1-mini.md) | 240 x 320, touch | slim version, setup only over USB. Tests still running |
+| [AZ-Touch with a D1 mini (ESP8266)](hardware/az-touch-d1-mini.md) | 240 x 320, touch | slim version, not tested on a real board yet, testers welcome |
 | [ESP32-S3 without display](firmware/boards/esp32-s3-no-display.yaml) | none, no touch | only for testing Wi-Fi, MQTT and updates. Any ESP32-S3 with at least 4 MB flash |
 | [Pico-ResTouch-LCD-3.5 with a Raspberry Pi Pico W](hardware/pico-restouch-lcd-3.5.md) | 320 x 480, touch | not tested on a real board yet, build it yourself, no setup page |
 
 Another board needs one more file in [`firmware/boards`](firmware/boards), see the [guide](docs/en/guide.md#another-board).
+
+## ESP8266
+
+![Test room on the D1 mini with LOLIN TFT-2.4](docs/images/esp8266-240x320-de.png)
+
+The ESP8266 has too little memory for the normal interface. So the slim version draws simpler pages of its own, but speaks to the same FHEM module: attributes, rooms and `set Panel ota` are the same.
+
+- **Included:** the house at a glance with clock and weather, rooms and floors, lights, switches, shutters, climate, read-only page, status, updates over Wi-Fi
+- **Not included:** guest Wi-Fi with QR code, setup with a phone (only over USB), swiping, self test
+
+Files and wiring are on the pages of the boards: [D1 mini with LOLIN TFT-2.4](hardware/lolin-tft-2.4-d1-mini.md) and [AZ-Touch with a D1 mini](hardware/az-touch-d1-mini.md).
 
 ## Getting started
 

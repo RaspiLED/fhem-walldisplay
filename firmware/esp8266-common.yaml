@@ -46,6 +46,7 @@ wifi:
 ota:
   - platform: esphome
     id: updates
+    port: 3232   # like the ESP32, FHEM sends updates there
     password: ""
 
 time:

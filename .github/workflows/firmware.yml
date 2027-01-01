@@ -25,6 +25,7 @@ jobs:
           - esp32-s3-no-display
           - lolin-tft-2.4-esp32-s3
           - lolin-tft-2.4-d1-mini   # ESP8266, slim version
+          - az-touch-d1-mini        # ESP8266, slim version
     env:
       BOARD: ${{ matrix.board }}
     steps:

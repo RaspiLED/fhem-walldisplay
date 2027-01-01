@@ -5,7 +5,9 @@
 // find the key under a finger. Names lie in one common text, so a plan needs only a few kilobytes.
 #include <algorithm>
 #include <cmath>
+#include <deque>
 #include <functional>
+#include <memory>
 #include <string>
 #include <vector>
 #include "esphome/components/display/display.h"
@@ -24,7 +26,7 @@ using esphome::display::TextAlign;
 static const char *const LOG = "lite";
 static const char *const FIRMWARE = "0.12.0";   // the same as in rooms.h
 static const char *board = "";
-static const int VERSION = 3, MAX_FLOORS = 10, MAX_ROOMS = 24, MAX_PER_ROOM = 16, MAX_ELEMENTS = 128, MAX_BYTES = 2048;
+static const int VERSION = 3, MAX_FLOORS = 10, MAX_ROOMS = 24, MAX_PER_ROOM = 16, MAX_ELEMENTS = 128, MAX_BYTES = 2048, MIN_BLOCK = 2500;
 static const uint32_t PENDING_MS = 30000, COLLECT_MS = 1200, ALIVE_MS = 150000, HOLD_MS = 600;
 static const int W = 240, H = 320;
 
@@ -33,7 +35,20 @@ static const char *const TYPE_NAMES[] = {"light", "switch", "guarded_switch", "s
 static const char *const MODES[] = {"auto", "cool", "heat", "dry", "fan"};
 
 // ---------- Plan and states ----------
-typedef uint16_t Ref;   // place in pool
+typedef uint16_t Ref;   // place in the pool
+// All texts of the plan in blocks that are never copied again. Growing one large text would need both sizes at the same time
+struct Pool {
+  static const int BLOCK = 512, MOST = 128;
+  std::vector<std::unique_ptr<char[]>> blocks; int used = BLOCK;
+  const char *get(Ref r) const { return blocks[r / BLOCK].get() + r % BLOCK; }
+  Ref keep(const std::string &s) {   // at most 100 bytes, checked when reading
+    int n = s.size() + 1;
+    if (used + n > BLOCK) { blocks.emplace_back(new char[BLOCK]); used = 0; }
+    Ref r = (blocks.size() - 1) * BLOCK + used;
+    memcpy(blocks.back().get() + used, s.c_str(), n); used += n;
+    return r;
+  }
+};
 struct Element {
   Ref name, field, device;
   uint8_t room, type; int8_t climate = -1; bool lamp = false;
@@ -54,15 +69,12 @@ struct Climate {   // temperatures in tenths. want_: chosen here but not confirm
 struct Floor { Ref id, name; };
 struct Room { Ref id, name; int8_t floor; bool here; };
 struct Plan {
-  std::string rev, pool; int8_t monitor = -1; int dim_after = 0, dim_to = 0; bool complete = false;
-  std::vector<Floor> floors; std::vector<Room> rooms; std::vector<Element> elements; std::vector<Climate> climates;
+  std::string rev; Pool pool; int8_t monitor = -1; int dim_after = 0, dim_to = 0; bool complete = false;
+  std::vector<Floor> floors; std::vector<Room> rooms; std::deque<Element> elements; std::vector<Climate> climates;
 };
 static Plan plan;
-static const char *str(Ref r) { return plan.pool.c_str() + r; }
-static Ref keep(const std::string &s) {
-  if (plan.pool.capacity() < plan.pool.size() + s.size() + 1) plan.pool.reserve(plan.pool.size() + s.size() + 256);   // small steps instead of doubling
-  Ref r = plan.pool.size(); plan.pool += s; plan.pool += '\0'; return r;
-}
+static const char *str(Ref r) { return plan.pool.get(r); }
+static Ref keep(const std::string &s) { return plan.pool.keep(s); }
 
 static std::string home_name, prefix, problem, weather, ip;
 static float outdoor = NAN;
@@ -75,6 +87,7 @@ static int now_hour, now_minute, now_weekday, now_day, now_month;
 static std::function<bool(const std::string &, const std::string &)> publish;   // topic and text
 static std::function<bool()> mqtt_connected;
 static std::function<void(int)> backlight;   // percent, -1 = as before
+static std::function<uint32_t()> memory = []() { return 1000000u; };   // largest free block
 static std::function<void()> calibrate;      // sets up the touch again
 
 static bool is_shutter(int t) { return t == SHUTTER || t == SHUTTER_EST; }
@@ -432,7 +445,6 @@ static std::string read_room(int r, const std::string &t) {
   if (plan.rev != (x["rev"] | "")) return "";   // belongs to another plan
   JsonArray list = x["elements"].as<JsonArray>();
   if (list.size() > MAX_PER_ROOM || plan.elements.size() + list.size() > MAX_ELEMENTS) return "too many";
-  plan.elements.reserve(plan.elements.size() + list.size());
   for (JsonObject o : list) {
     std::string type = o["type"] | "", field = o["field"] | "", device = o["device"] | "", n; Element e{};
     int k = 0;
@@ -499,6 +511,8 @@ static void on_state(const std::string &id, const std::string &t) {
 static void on_message(const std::string &topic, const std::string &t) {
   std::string rest = topic.substr(std::min(topic.size(), prefix.size() + 1)), bad;
   if (t.size() > MAX_BYTES) return;
+  // A house that is too large is rejected, otherwise the chip would restart again and again
+  if (rest.rfind("plan", 0) == 0 && memory() < MIN_BLOCK) { ESP_LOGE(LOG, "Only %u bytes left", (unsigned) memory()); drop_plan("memory"); return; }
   if (rest == "plan") {
     bad = read_overview(t);
   } else if (rest.rfind("plan/", 0) == 0) {
@@ -509,10 +523,10 @@ static void on_message(const std::string &topic, const std::string &t) {
       all = all && plan.rooms[r].here;
     }
     if (all && bad.empty()) {
-      plan.pool.shrink_to_fit(); plan.climates.shrink_to_fit();
-      std::stable_sort(plan.elements.begin(), plan.elements.end(), [](const Element &a, const Element &b) { return a.room < b.room; });
+      auto order = [](const Element &a, const Element &b) { return a.room < b.room; };
+      if (!std::is_sorted(plan.elements.begin(), plan.elements.end(), order)) std::stable_sort(plan.elements.begin(), plan.elements.end(), order);
       plan.complete = true; incoming_since = 0; attempts = 0; dirty = true;
-      ESP_LOGI(LOG, "Plan complete, %u elements, %u bytes of texts", (unsigned) plan.elements.size(), (unsigned) plan.pool.size());
+      ESP_LOGI(LOG, "Plan complete, %u elements, %u bytes of texts", (unsigned) plan.elements.size(), (unsigned) plan.pool.blocks.size() * Pool::BLOCK);
       request("state");
     }
   } else if (rest.rfind("state/", 0) == 0) on_state(rest.substr(6), t);

@@ -6,7 +6,7 @@
 
 **Runs for one tester.** With the test version 0.9.0 picture and colours are right on an "AZ-Touch MOD Version 01-03". Other boards have not been tested yet, reports are welcome.
 
-Wall housing from AZ-Delivery, formerly ArduiTouch, with an ESP32 DevKitC plugged in. The same housing with an ESP8266 (D1 mini) does not work.
+Wall housing from AZ-Delivery, formerly ArduiTouch, with an ESP32 DevKitC plugged in. For the same housing with an ESP8266 there is a [slim version of its own](az-touch-d1-mini.md).
 
 | Part | Details |
 |---|---|

@@ -28,7 +28,7 @@ Der ESP8266 hat für die normale Firmware zu wenig Speicher. Für ihn gibt es de
 
 **Das fehlt gegenüber dem ESP32**
 
-- Das Gäste-WLAN mit QR-Code, Wischen, Selbsttest und Bildschirmfotos.
+- Das Gäste-WLAN mit QR-Code, Wischen und Selbsttest.
 - Eingerichtet wird nur über USB, nicht mit dem Handy.
 - Räume und Geräte werden nicht gespeichert, nach einem Neustart kommen sie neu von FHEM.
 - Dimmen (Attribut `dim`) geht nur, wenn auf der Rückseite des Displays TFT_LED mit D1 verbunden ist. Sonst bleibt das Licht an.

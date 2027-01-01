@@ -60,6 +60,8 @@ You enter Wi-Fi (2.4 GHz), the address of FHEM, the port of the MQTT2_SERVER (18
 
 ### Way A: with a phone
 
+Not for the ESP8266, there it only works over USB (way B).
+
 1. The display opens its own Wi-Fi and shows a QR code, the name and a random password for it. Scan the QR code with your phone.
 2. The setup page usually opens by itself, otherwise enter `http://192.168.4.1` in the browser. If the phone reports "no internet", stay connected anyway.
 3. Enter Wi-Fi and FHEM and save. The display restarts and connects.
@@ -97,7 +99,7 @@ Passwords do not appear while you type. With `--file` they are in the file as pl
 
 **Saved values:** neither way shows saved passwords, empty fields leave them unchanged. You can also erase everything both ways, for example before giving the display away.
 
-**Wi-Fi not reached:** if there is no connection for two minutes after saving, the display opens the setup again by itself.
+**Wi-Fi not reached:** if there is no connection for two minutes after saving, the display opens the setup again by itself. On the ESP8266 the status page then shows "Wi-Fi: disconnected", enter it again over USB.
 
 **MQTT client id changed:** if FHEM then shows the display as `offline` although the rooms appear, restart the display once. The old connection said goodbye only after the new one was up.
 

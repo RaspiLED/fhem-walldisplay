@@ -60,6 +60,8 @@ Eingetragen werden WLAN (2,4 GHz), die Adresse von FHEM, der Port des MQTT2_SERV
 
 ### Weg A: mit dem Handy
 
+Nicht für den ESP8266, dort geht es nur über USB (Weg B).
+
 1. Das Display öffnet ein eigenes WLAN und zeigt dafür einen QR-Code, den Namen und ein zufälliges Passwort. Den QR-Code mit dem Handy scannen.
 2. Meist öffnet sich die Einrichtungsseite von selbst, sonst im Browser `http://192.168.4.1` eingeben. Meldet das Handy „kein Internet“, trotzdem verbunden bleiben.
 3. WLAN und FHEM eintragen und speichern. Das Display startet neu und verbindet sich.
@@ -97,7 +99,7 @@ Passwörter erscheinen beim Tippen nicht. Bei `--file` stehen sie im Klartext in
 
 **Gespeicherte Werte:** Beide Wege zeigen gespeicherte Passwörter nicht an, leere Felder lassen sie unverändert. Auf beiden Wegen lässt sich auch alles löschen, zum Beispiel vor dem Weitergeben.
 
-**WLAN nicht erreicht:** Klappt nach dem Speichern zwei Minuten lang keine Verbindung, öffnet das Display die Einrichtung von selbst wieder.
+**WLAN nicht erreicht:** Klappt nach dem Speichern zwei Minuten lang keine Verbindung, öffnet das Display die Einrichtung von selbst wieder. Beim ESP8266 zeigt dann die Statusseite „WLAN: getrennt“, neu eintragen geht über USB.
 
 **MQTT-Kennung geändert:** Zeigt FHEM das Display danach als `offline`, obwohl die Räume erscheinen, das Display einmal neu starten. Die alte Verbindung hat sich dann erst nach der neuen abgemeldet.
 

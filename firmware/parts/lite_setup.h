@@ -73,6 +73,7 @@ static void apply(esphome::ESPHomeOTAComponent *ota) {
   lite::prefix = v[PREFIX]; lite::home_name = v[HOME]; lite::lang = v[LANGUAGE] == "en" ? lite::EN : lite::DE;
   lite::publish = [](const std::string &topic, const std::string &t) { return pico_mqtt::instance.publish(topic, t); };
   lite::mqtt_connected = []() { return pico_mqtt::instance.is_connected(); };
+  lite::memory = []() { return ESP.getMaxFreeBlockSize(); };
   // Without a password of its own nobody can install anything over Wi-Fi
   ota->set_auth_password(v[OTA_PW].empty() ? random_text(32) : v[OTA_PW]);
   Zone z;

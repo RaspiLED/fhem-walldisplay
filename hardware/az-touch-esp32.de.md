@@ -6,7 +6,7 @@
 
 **Läuft bei einem Tester.** Mit der Testversion 0.9.0 stimmen Bild und Farben auf einem „AZ-Touch MOD Version 01-03“. Andere Platinen sind noch nicht getestet, Rückmeldungen sind willkommen.
 
-Wandgehäuse von AZ-Delivery, früher ArduiTouch, mit eingestecktem ESP32 DevKitC. Dasselbe Gehäuse mit ESP8266 (D1 mini) geht nicht.
+Wandgehäuse von AZ-Delivery, früher ArduiTouch, mit eingestecktem ESP32 DevKitC. Für dasselbe Gehäuse mit ESP8266 gibt es eine [eigene, schlanke Fassung](az-touch-d1-mini.de.md).
 
 | Teil | Angaben |
 |---|---|
