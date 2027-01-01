@@ -41,6 +41,7 @@ static std::string state_of(const Element &x) {
   if (x.type == LIGHT || is_shutter(x.type)) t += ",\"pct\":" + std::to_string(z.pct);
   if (z.ct > 0) t += ",\"ct\":" + std::to_string(z.ct);
   if (z.rgb >= 0) t += ",\"rgb\":" + quoted(hex(z.rgb));
+  if (z.effect >= 0) t += ",\"effect\":" + std::to_string(z.effect);
   if (x.type == CLIMATE) {
     if (z.mode >= 0) t += std::string(",\"mode\":\"") + MODES[z.mode] + "\"";
     if (z.fan >= 0) t += ",\"fan\":" + quoted(x.li.fans[z.fan]);
@@ -65,6 +66,7 @@ static std::vector<Key> keys_of(int e) {
   if (!is_lamp(el(e))) return l;
   for (int i = 0; i < (int) el(e).la().whites.size(); i++) l.push_back({"white" + std::to_string(i + 1), nullptr, false, WHITE_MODE, i});
   if (el(e).la().color) for (int i = 0; i < (int) lamp_colors(el(e)).size(); i++) l.push_back({"color" + std::to_string(i + 1), nullptr, false, COLOR_MODE, i});
+  for (int i = 0; i < (int) el(e).la().effects.size(); i++) l.push_back({"effect" + std::to_string(i + 1), nullptr, false, EFFECT_MODE, i});
   return l;
 }
 
@@ -149,7 +151,9 @@ static void loop() {
     if (real) { state_before = state_of(x); shown_before = shown_text(e_); }
     if (keys[key_].mode >= 0) {   // these lie on the page of the lamp
       bool before = lamp.sliders; lamp.sliders = false; open_lamp(e_); lamp.mode = keys[key_].mode; show_lamp(); lamp.sliders = before;
-      keys[key_].o = (lamp.mode == WHITE_MODE ? lamp.white : lamp.color)[keys[key_].nr];
+      int nr = keys[key_].nr;
+      if (lamp.mode == EFFECT_MODE) { lamp.page = nr / lamp.rows; paint_effects(); keys[key_].o = lamp.effect[nr % lamp.rows]; }
+      else keys[key_].o = (lamp.mode == WHITE_MODE ? lamp.white : lamp.color)[nr];
       lv_obj_update_layout(lamp.box);   // just built, without this it has no place yet
     }
     press(keys[key_].o, keys[key_].hold ? 600 : 80);

@@ -26,7 +26,7 @@ using esphome::display::Display;
 using esphome::display::TextAlign;
 
 static const char *const LOG = "lite";
-static const char *const FIRMWARE = "0.15.0";   // the same as in rooms.h
+static const char *const FIRMWARE = "0.16.0";   // the same as in rooms.h
 static const char *board = "";
 static const int VERSION = 3, MAX_FLOORS = 10, MAX_ROOMS = 24, MAX_PER_ROOM = 16, MAX_ELEMENTS = 128, MAX_BYTES = 2048, MIN_BLOCK = 2500;
 static const uint32_t PENDING_MS = 30000, COLLECT_MS = 1200, ALIVE_MS = 150000, HOLD_MS = 600;
@@ -70,8 +70,9 @@ struct Climate {   // temperatures in tenths. want_: chosen here but not confirm
   bool wanted() const { return want_target >= 0 || want_on >= 0 || want_mode >= 0 || want_fan >= 0; }
 };
 struct Lamp {   // can do white (max > 0), colors or both. Without colors of its own it uses those of the plan
-  int16_t min = 0, max = 0, ct = -1; bool color = false; int32_t rgb = -1;   // ct and rgb: what shines now, -1 unknown
-  std::vector<uint16_t> whites; std::vector<uint32_t> colors;
+  int16_t min = 0, max = 0, ct = -1; bool color = false; int8_t effect = -1; int32_t rgb = -1;   // ct, rgb and effect: what shines now, -1 unknown
+  std::vector<uint16_t> whites; std::vector<uint32_t> colors; std::vector<Ref> effects;
+  bool has(int mode) const { return mode == WHITE_MODE ? max > 0 : mode == COLOR_MODE ? color : !effects.empty(); }
 };
 struct Floor { Ref id, name; };
 struct Room { Ref id, name; int8_t floor; bool here; };
@@ -122,11 +123,11 @@ static void send_collected(const Element &x) {
 
 // ---------- What is on the screen ----------
 enum Tab { HOME, ROOMS, WATCH, STATUS };
-enum Action : uint8_t { A_NONE, A_TAB, A_FLOOR, A_ROOM, A_BACK, A_PAGE, A_LAMP, A_LAMP_MODE, A_VIEW, A_NO, A_UP, A_MIDDLE, A_DOWN, A_WIDE, A_MINUS, A_PLUS, A_MODE, A_FAN, A_POWER, A_COLOR, A_WHITE, A_YES, A_SLIDE };
+enum Action : uint8_t { A_NONE, A_TAB, A_FLOOR, A_ROOM, A_BACK, A_PAGE, A_LAMP, A_LAMP_MODE, A_VIEW, A_MORE, A_NO, A_UP, A_MIDDLE, A_DOWN, A_WIDE, A_MINUS, A_PLUS, A_MODE, A_FAN, A_POWER, A_COLOR, A_WHITE, A_EFFECT, A_YES, A_SLIDE };
 static int tab = HOME, floor_ = -1, room = -1, page_nr = 0;   // floor_ -1: list of floors, room -1: list of rooms
 // Page of a lamp with colors. e: the element, sliding: the slider under the finger
 enum { S_BRIGHT, S_HUE, S_SAT, S_TONE };
-struct LampPage { int e = -1, mode = COLOR_MODE, hue = 30, sat = 100, kelvin = 2700, bright = 50, sliding = -1, slot = -1; bool sliders = false; uint32_t until = 0; std::string save, again; Grip grip; };
+struct LampPage { int e = -1, mode = COLOR_MODE, hue = 30, sat = 100, kelvin = 2700, bright = 50, sliding = -1, slot = -1, page = 0; bool sliders = false; uint32_t until = 0; std::string save, again; Grip grip; };
 static LampPage shown;
 static uint32_t lamp_color(const Lamp &l) { return l.ct > 0 ? of_white(l.ct) : l.rgb >= 0 ? (uint32_t) l.rgb : NO_COLOR; }
 static const std::vector<uint32_t> &lamp_colors(const Lamp &l) { return l.colors.empty() ? plan.colors : l.colors; }
@@ -322,7 +323,7 @@ static void follow_lamp() {
 static void page_lamp(Pass &p) {
   const int e = shown.e, X = 8, WIDE = W - 16, SPACE = 4, KEY_W = (WIDE - 2 * SPACE) / 3, AREA = TOP + 76, LEFT = NAV - 2 - AREA;
   const Element &x = plan.elements[e]; const Lamp &l = plan.lamps[x.colored];
-  bool color = shown.mode == COLOR_MODE, on = x.on == 1;
+  bool color = shown.mode == COLOR_MODE, effects = shown.mode == EFFECT_MODE, sliders = shown.sliders && !effects, on = x.on == 1;   // an effect has no sliders
   title(p, p.fit(str(x.name), ": " + state_text(x), W - 100), true, 1);
   if (shown.slot >= 0) {
     p.text(W / 2, TOP + 16, fonts.text, TEXT, text(T_SAVE_HERE), TextAlign::TOP_CENTER);
@@ -331,15 +332,16 @@ static void page_lamp(Pass &p) {
     p.key(X + (WIDE + SPACE) / 2, TOP + 134, (WIDE - SPACE) / 2, 48, KEY, fonts.text, text(T_NO), A_NO, 0);
     return;
   }
-  const int tabs = WIDE - 46 - SPACE, each = l.color && l.max ? (tabs - SPACE) / 2 : tabs;
+  int modes = 0; for (int m = 0; m < N_MODES; m++) modes += l.has(m);
+  const int tabs = WIDE - 46 - SPACE, each = (tabs - (modes - 1) * SPACE) / std::max(modes, 1);
   int at = X;
-  for (int m : {WHITE_MODE, COLOR_MODE}) if (m == WHITE_MODE ? l.max > 0 : l.color) {
-    p.key(at, TOP, each, 32, m == shown.mode ? themes::NAV : KEY, fonts.text, text(m == WHITE_MODE ? T_WHITE : T_COLOR), A_LAMP_MODE, m, m == shown.mode ? NAV_TEXT : KEY_TEXT);
+  for (int m = 0; m < N_MODES; m++) if (l.has(m)) {
+    p.key(at, TOP, each, 32, m == shown.mode ? themes::NAV : KEY, l.effects.empty() ? fonts.text : fonts.symbols, l.effects.empty() ? text(m == WHITE_MODE ? T_WHITE : T_COLOR) : MODE_ICON[m], A_LAMP_MODE, m, m == shown.mode ? NAV_TEXT : KEY_TEXT);
     at += each + SPACE;
   }
-  p.key(W - 8 - 46, TOP, 46, 32, KEY, fonts.symbols, shown.sliders ? "\uE5C3" : "\uE429", A_VIEW, 0);
-  p.key(shown.sliders ? X : X + KEY_W + SPACE, TOP + 36, shown.sliders ? WIDE : KEY_W, 36, on ? LAMP : KEY, fonts.keys, "\uE8AC", A_MIDDLE, e, on ? LAMP_TEXT : KEY_TEXT);
-  if (!shown.sliders) {
+  if (!effects) p.key(W - 8 - 46, TOP, 46, 32, KEY, fonts.symbols, shown.sliders ? "\uE5C3" : "\uE429", A_VIEW, 0);
+  p.key(sliders ? X : X + KEY_W + SPACE, TOP + 36, sliders ? WIDE : KEY_W, 36, on ? LAMP : KEY, fonts.keys, "\uE8AC", A_MIDDLE, e, on ? LAMP_TEXT : KEY_TEXT);
+  if (!sliders) {
     p.key(X, TOP + 36, KEY_W, 36, KEY, fonts.keys, "\uE316", A_UP, e);
     p.key(X + 2 * (KEY_W + SPACE), TOP + 36, KEY_W, 36, KEY, fonts.keys, "\uE313", A_DOWN, e);
     bool marked = false;
@@ -353,6 +355,15 @@ static void page_lamp(Pass &p) {
         int kx = X + i % 3 * (KEY_W + SPACE), ky = AREA + i / 3 * (h + SPACE);
         p.lamp_key(kx, ky, KEY_W, h, c[i], fonts.text, "", A_COLOR, i); frame(l.rgb >= 0 && same_color(l.rgb, c[i]), kx, ky, KEY_W, h);
       }
+    } else if (effects) {
+      const int n = l.effects.size(), FITS = (LEFT + SPACE) / (34 + SPACE), rows = effect_rows(n, FITS), h = std::min((LEFT - (std::min(n, FITS) - 1) * SPACE) / std::min(n, FITS), 50);
+      if (shown.page < 0) shown.page = std::max<int>(l.effect, 0) / rows;   // the page with the running effect
+      if (shown.page * rows >= n) shown.page = 0;
+      for (int i = shown.page * rows; i < std::min(n, (shown.page + 1) * rows); i++) {
+        int ky = AREA + i % rows * (h + SPACE);
+        p.key(X, ky, WIDE, h, KEY, fonts.text, p.it ? p.fit(str(l.effects[i]), "", WIDE - 12) : "", A_EFFECT, i); frame(l.effect == i, X, ky, WIDE, h);
+      }
+      if (rows < n) p.key(X, AREA + rows * (h + SPACE), WIDE, h, themes::NAV, fonts.text, text(T_MORE), A_MORE, 0, NAV_TEXT);
     } else {
       int n = l.whites.size(), h = n ? std::min((LEFT - (n - 1) * SPACE) / n, 50) : 0;
       for (int i = 0; i < n; i++) {
@@ -423,7 +434,8 @@ static bool lamp_ready() { return shown.e >= 0 && (plan.elements[shown.e].on == 
 static void open_lamp(int e) {
   const Lamp &l = plan.lamps[plan.elements[e].colored];
   shown.e = e; shown.sliding = shown.slot = -1; shown.until = 0;
-  shown.mode = !l.color || (l.max && l.ct > 0) ? WHITE_MODE : COLOR_MODE;
+  shown.mode = l.has(EFFECT_MODE) && (l.effect >= 0 || (!l.color && !l.max)) ? EFFECT_MODE : !l.color || (l.max && l.ct > 0) ? WHITE_MODE : COLOR_MODE;
+  shown.page = -1;
   follow_lamp();
 }
 static void slide(int x) {   // nothing is sent yet
@@ -444,6 +456,7 @@ static void act_lamp(Action a, int i, bool hold) {
   if (!lamp_ready()) return;
   const Element &x = plan.elements[shown.e]; const Lamp &l = plan.lamps[x.colored]; bool white = a == A_WHITE;
   if (a == A_YES) { if (!hold) { if (shown.slot >= 0) send(x, shown.save); shown.slot = -1; } return; }
+  if (a == A_EFFECT) { if (!hold && i < (int) l.effects.size()) { shown.until = 0; send(x, effect_command(i)); } return; }
   if (a == A_SLIDE || i >= (int) (white ? l.whites.size() : lamp_colors(l).size())) return;
   uint32_t c = white ? 0 : lamp_colors(l)[i];
   if (!hold) { shown.until = 0; send(x, white ? white_command(l.whites[i]) : color_command(c)); return; }
@@ -461,6 +474,7 @@ static void act(Action a, int n, bool hold) {
     if (a == A_LAMP) open_lamp(n);
     if (a == A_LAMP_MODE) shown.mode = n;
     if (a == A_VIEW) shown.sliders = !shown.sliders;
+    if (a == A_MORE) shown.page++;   // behind the last one the first comes again
     if (a == A_NO) shown.slot = -1;
     if (a == A_FLOOR) {   // a floor with one room opens it directly
       int hit = -1, count = 0;
@@ -612,6 +626,11 @@ static bool read_lamp(JsonObject o, Lamp &l) {
     if (c < 0 || l.colors.size() >= MAX_COLORS) return false;
     l.colors.push_back(c);
   }
+  for (JsonVariant v : o["effects"].as<JsonArray>()) {
+    std::string n = v | "";
+    if (n.empty() || n.size() > 80 || l.effects.size() >= MAX_EFFECTS) return false;
+    l.effects.push_back(keep(n));
+  }
   if (o["ct"].isNull()) return true;
   int min = o["ct"][0] | 0, max = o["ct"][1] | 0;
   if (min < 1000 || max > 10000 || min >= max) return false;
@@ -644,7 +663,7 @@ static std::string read_room(int r, const std::string &t) {
     if (k == LIGHT) {
       Lamp l;
       if (!read_lamp(o, l)) return "lamp";
-      if (l.color || l.max) { e.colored = plan.lamps.size(); plan.lamps.push_back(l); }
+      if (l.color || l.max || !l.effects.empty()) { e.colored = plan.lamps.size(); plan.lamps.push_back(l); }
     }
     if (k == CLIMATE) {
       Climate c;
@@ -684,7 +703,7 @@ static void on_state(const std::string &id, const std::string &t) {
       e.move = s == "offline" ? 'X' : s == "opening" ? 'o' : s == "closing" ? 'c' : '-';
     } else if (e.type == POWER) e.value = of("") | NAN;
     else e.on = s == "offline" ? 2 : e.type == CONTACT ? (s == "open" ? 1 : s == "closed" ? 0 : s == "moving" ? 3 : -1) : (s == "on" ? 1 : s == "off" ? 0 : -1);
-    if (e.colored >= 0) { Lamp &l = plan.lamps[e.colored]; l.ct = of("_ct") | -1; l.rgb = l.ct > 0 ? -1 : parse_color(of("_rgb") | ""); }
+    if (e.colored >= 0) { Lamp &l = plan.lamps[e.colored]; l.ct = of("_ct") | -1; l.rgb = l.ct > 0 ? -1 : parse_color(of("_rgb") | ""); int n = of("_effect") | -1; l.effect = std::clamp(n, -1, MAX_EFFECTS); }
     if (e.climate >= 0) {
       Climate &c = plan.climates[e.climate]; c.mode = c.fan = -1;
       std::string m = of("_mode") | "", w = of("_fan") | "";
@@ -737,7 +756,7 @@ static void on_message(const std::string &topic, const std::string &t) {
         if (e.colored < 0 || shown.again != str(e.device)) continue;
         int mode = shown.mode; const Lamp &l = plan.lamps[e.colored];
         tab = ROOMS; room = e.room; floor_ = plan.floors.empty() ? -1 : plan.rooms[room].floor; open_lamp(i);
-        if (mode == WHITE_MODE ? l.max > 0 : l.color) shown.mode = mode;
+        if (l.has(mode)) shown.mode = mode;
         break;
       }
       shown.again.clear();
@@ -753,7 +772,7 @@ static void on_message(const std::string &topic, const std::string &t) {
 static void connected() { attempts = 0; info_due = true; dirty = true; request("all"); }
 static void disconnected() {
   for (auto &e : plan.elements) { e.on = e.pct = -1; e.move = '?'; e.value = NAN; e.ts = 0; }
-  for (auto &l : plan.lamps) l.ct = l.rgb = -1;
+  for (auto &l : plan.lamps) l.ct = l.rgb = l.effect = -1;
   shown.sliding = shown.slot = -1; shown.until = 0;
   for (auto &c : plan.climates) { c.forget(); c.mode = c.fan = c.target = -1; }
   got_state = false; last_alive = 0; weather.clear(); outdoor = NAN; dirty = true;

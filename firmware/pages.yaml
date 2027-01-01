@@ -131,7 +131,7 @@ font:
   - file: "gfonts://Material Symbols Outlined"
     id: font_symbols
     size: ${(20 * zoom) | round | int}
-    glyphs: ["\uE0F0", "\uE63C", "\uEC12", "\uE1FF", "\uEFFC", "\uEA0B", "\uE429", "\uE5C3"]
+    glyphs: ["\uE0F0", "\uE63C", "\uEC12", "\uE1FF", "\uEFFC", "\uEA0B", "\uE429", "\uE5C3", "\uE40A", "\uE65F"]
 
 lvgl:
   displays: [lcd]

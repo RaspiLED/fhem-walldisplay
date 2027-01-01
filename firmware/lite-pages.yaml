@@ -8,6 +8,6 @@ font:
   # sunny, clear_night, partly_cloudy, cloudy, rain, snow, thunderstorm, fog
   - {file: "gfonts://Material Symbols Outlined", id: font_weather, size: 48, bpp: 2, glyphs: ["\uE81A", "\uF159", "\uF172", "\uE2BD", "\uF176", "\uE2CD", "\uEBDB", "\uE818"]}
   # lightbulb, power, roller_shades, thermostat, door_front, bolt, tune, apps
-  - {file: "gfonts://Material Symbols Outlined", id: font_symbols, size: 22, bpp: 2, glyphs: ["\uE0F0", "\uE63C", "\uEC12", "\uE1FF", "\uEFFC", "\uEA0B", "\uE429", "\uE5C3"]}
+  - {file: "gfonts://Material Symbols Outlined", id: font_symbols, size: 22, bpp: 2, glyphs: ["\uE0F0", "\uE63C", "\uEC12", "\uE1FF", "\uEFFC", "\uEA0B", "\uE429", "\uE5C3", "\uE40A", "\uE65F"]}
   # home, list, eye, info, back, more, up, down, stop, power, plus, minus
   - {file: "gfonts://Material Symbols Outlined", id: font_keys, size: 28, bpp: 2, glyphs: ["\uE88A", "\uE241", "\uE8F4", "\uE88E", "\uE5C4", "\uE5D3", "\uE316", "\uE313", "\uE047", "\uE8AC", "\uE145", "\uE15B"]}

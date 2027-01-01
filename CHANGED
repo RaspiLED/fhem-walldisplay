@@ -1,3 +1,4 @@
+2027-01-01 firmware 0.16.0, 98_WallDisplay.pm 1.8.0: Nanoleaf with white, color and its stored effects, lamps with effects have a tab for them, displayOptions effects chooses them, also from setList effect:A,B (not tested with a real Nanoleaf yet)
 2027-01-01 firmware 0.15.0, 98_WallDisplay.pm 1.7.0: set reboot restarts the display from FHEM, info tells uptime and an id of the current start
 2027-01-01 firmware 0.14.2, 98_WallDisplay.pm 1.6.1: ESP8266 finds out whether its backlight can be dimmed (LOLIN TFT-2.4: solder bridge), reading dimmable, attribute dim is refused if not, the first touch then works at once
 2027-01-01 firmware 0.14.1: with guest Wi-Fi the house at a glance has a page of its own, next to the home page

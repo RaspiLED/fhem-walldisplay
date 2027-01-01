@@ -12,8 +12,12 @@ namespace rooms {
 
 static const uint32_t NO_COLOR = 0x555555;   // the lamp has not reported its color
 
-static const int MAX_COLORS = 9, MAX_WHITES = 4;
-enum LampMode { WHITE_MODE, COLOR_MODE };
+static const int MAX_COLORS = 9, MAX_WHITES = 4, MAX_EFFECTS = 12;
+enum LampMode { WHITE_MODE, COLOR_MODE, EFFECT_MODE, N_MODES };
+// With effects there are up to three modes, their names would be too wide. Then they are symbols: bulb, palette, stars
+static const char *const MODE_ICON[N_MODES] = {"\uE0F0", "\uE40A", "\uE65F"};
+// Long lists turn pages, the last row says so
+static int effect_rows(int n, int fit) { return n <= fit ? n : std::max(1, fit - 1); }
 static const uint32_t SETTLE_MS = 3000;   // so long a slider stays where the finger left it, until the lamp reports
 
 // Hue 0..359, saturation 0..100, always full brightness, because brightness has a slider of its own
@@ -79,6 +83,7 @@ static int hue_at(float p) { return std::min(359, (int) lroundf(p * 36) * 10); }
 
 // Commands of a lamp, the inner part of the message
 static std::string color_command(uint32_t c) { return "\"rgb\":\"" + hex(c) + "\""; }
+static std::string effect_command(int i) { return "\"effect\":" + std::to_string(i); }   // the place in the list of the plan
 static std::string white_command(int kelvin) { return "\"ct\":" + std::to_string(kelvin); }
 
 }  // namespace rooms

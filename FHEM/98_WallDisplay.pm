@@ -27,9 +27,10 @@ use HttpUtils;
 
 our (%defs, %attr, %modules, $init_done, $unicodeEncoding, $readingFnAttributes);
 
-my $WallDisplay_Version  = "1.7.0";
+my $WallDisplay_Version  = "1.8.0";
 my $WallDisplay_Protocol = 3;
 my $WallDisplay_MaxBytes = 2048;
+my $WallDisplay_MaxEffects = 12;
 my $WallDisplay_Repo     = "RaspiLED/fhem-walldisplay";   # the only source of set ota
 # What a theme gives a colour to, the same names as in firmware/parts/themes.h
 my @WallDisplay_ThemeColors   = qw(background text dim key key_text lamp lamp_text on on_text nav nav_text accent good bad);
@@ -217,7 +218,54 @@ sub WallDisplay_Caps {
     }
     $c{rgb} = { cmd => $1 } if $list =~ /(?:^|\s)(\w+):colorpicker,(?:RGB|HEX)\b/ || $list =~ /(?:^|\s)(rgb)(?=\s|$)/;
   }
+  if ($k eq "nanoleaf") {
+    $c{ct}  = { cmd => "ct", min => 1200, max => 6500 };
+    $c{rgb} = { cmd => "rgb" };
+  }
+  my $effects = WallDisplay_Effects($n, $k);
+  $c{effect} = { cmd => "effect", names => $effects } if @$effects;
   return \%c;
+}
+
+# The effects stored in a lamp, as the lamp names them. Nanoleaf lists them after its first answer, others in setList with # for a space.
+# Names that would mean something else inside a FHEM command are left out
+sub WallDisplay_Effects {
+  my ($n, $k) = @_;
+  my $l = [];
+  if ($k eq "nanoleaf") { $l = $defs{$n}{helper}{effects}; }
+  elsif ($k eq "dimmer" && AttrVal($n, "setList", "") =~ /(?:^|\s)effect:(\S+)/) { $l = [map { s/#/ /gr } split(/,/, $1)]; }
+  return [] if ref($l) ne "ARRAY";
+  return [grep { defined($_) && !ref($_) && length($_) <= 40 && /^[^ ]+(?: [^ ]+)*\z/ && !/[^ !#&'()*+,.\/0-9?A-Z_a-z\x{80}-\x{10FFFF}-]/ } @$l];
+}
+# For the plan, like all other texts there
+sub WallDisplay_EffectLabel { my ($s) = @_; return $unicodeEncoding ? $s : WallDisplay_EffectText($s); }
+# The same text from two sources, one may hold characters and the other bytes
+sub WallDisplay_EffectText { my ($s) = @_; utf8::encode($s) if utf8::is_utf8($s); return $s; }
+# 98_AuroraEvents reports the effect of a Nanoleaf at once, 31_Aurora itself only every few minutes
+sub WallDisplay_AuroraEvents {
+  my ($n) = @_;
+  my ($v) = grep { ($defs{$_}{TYPE} // "") eq "AuroraEvents" && ($defs{$_}{AURORA} // "") eq $n } sort keys %defs;
+  return $v;
+}
+# Place of the running effect in the list, undef = no effect, -1 = one that is not in the list
+sub WallDisplay_EffectState {
+  my ($e, $n) = @_;
+  my $c = $e->{caps}{$n}{effect};
+  my $now = ReadingsVal($n, "effect", "");
+  if ($e->{kind} eq "nanoleaf") {
+    return undef if ReadingsVal($n, "colormode", "") ne "effect";
+    my $v = WallDisplay_AuroraEvents($n);
+    $now = ReadingsVal($v, "effect", $now) if defined($v) && ReadingsVal($v, "state", "") eq "connected";
+  } else {
+    my $m = ReadingsVal($n, "colormode", ReadingsVal($n, "color_mode", ""));
+    return undef if $now eq "" || ($m ne "" && $m !~ /^effect/);
+    my $at = ReadingsTimestamp($n, "effect", "");             # the last command counts
+    foreach (qw(ct rgb)) { my $x = $e->{caps}{$n}{$_}; return undef if $x && ReadingsTimestamp($n, $x->{cmd}, "") ge $at; }
+  }
+  return -1 if !$e->{effects};
+  $now = WallDisplay_EffectText($now);
+  my ($i) = grep { WallDisplay_EffectText($e->{effects}[$_]) eq $now } 0 .. $#{$e->{effects}};
+  return $i // -1;
 }
 
 # Four whites spread evenly between warmest and coldest. Even steps for the eye are steps in mired, not in kelvin
@@ -232,7 +280,7 @@ sub WallDisplay_Spread {
 sub WallDisplay_Lamp {
   my ($e) = @_;
   my $o = $e->{opt};
-  foreach (qw(color white colors)) { return "displayOptions: $_ only fits lamps with brightness" if defined($o->{$_}) && !$e->{dim}; }
+  foreach (qw(color white colors effects)) { return "displayOptions: $_ only fits lamps with brightness" if defined($o->{$_}) && !$e->{dim}; }
   return undef if !$e->{dim};
   return "displayOptions: color is 0 or 1" if defined($o->{color}) && $o->{color} !~ /^[01]$/;
   return "displayOptions: white is 0 or a range like 2200-6500" if defined($o->{white}) && ($o->{white} !~ /^(?:0|(\d{4,5})-(\d{4,5}))$/ || (defined($1) && ($1 < 1000 || $2 > 10000 || $1 >= $2)));
@@ -252,6 +300,18 @@ sub WallDisplay_Lamp {
     my ($min, $max) = $o->{white} ? split(/-/, $o->{white}) : (0, 99999);
     if (!$o->{white}) { foreach (values %c) { $min = $_->{ct}{min} if $_->{ct}{min} > $min; $max = $_->{ct}{max} if $_->{ct}{max} < $max; } }
     $e->{white} = [$min + 0, $max + 0] if $min < $max;
+  }
+  if (($o->{effects} // "") ne "0" && $all->("effect") && @{$e->{members}} == 1) {
+    my @l = @{$c{$e->{members}[0]}{effect}{names}};
+    if (defined($o->{effects})) {                             # only these, in this order
+      my %has = map { WallDisplay_EffectText($_) => $_ } @l;
+      my @want = map { s/^\s+|\s+$//gr } split(/,/, $o->{effects});
+      my @no = grep { !defined($has{WallDisplay_EffectText($_)}) } @want;
+      $e->{note} = "displayOptions: effects: the lamp has no effect \"" . join("\", \"", @no) . "\"" if @no;   # deleted in the app: not a reason to lose the lamp
+      @l = grep { defined($_) } map { $has{WallDisplay_EffectText($_)} } @want;
+    }
+    splice(@l, $WallDisplay_MaxEffects) if @l > $WallDisplay_MaxEffects;
+    $e->{effects} = \@l if @l;
   }
   my $err;
   ($e->{own}, $err) = WallDisplay_Colors($o->{colors});
@@ -277,18 +337,19 @@ sub WallDisplay_Rgb {
 # zigbee2mqtt also reports hue and saturation, calculated without gamma
 sub WallDisplay_HueSat {
   my ($e, $n) = @_;
-  return if $e->{kind} ne "zigbee";
-  my ($h, $s) = map { ReadingsVal($n, $_, "") } qw(hue saturation);
+  my $k = $e->{kind};
+  return if $k !~ /^(?:zigbee|nanoleaf)$/;
+  my ($h, $s) = map { ReadingsVal($n, $_, "") } "hue", $k eq "nanoleaf" ? "sat" : "saturation";
   return if $h !~ /^\d+(?:\.\d+)?\z/ || $s !~ /^\d+(?:\.\d+)?\z/ || $h > 360 || $s > 100;
   return ($h, $s);
 }
 sub WallDisplay_FromHueSat {
-  my ($h, $s) = @_;
+  my ($h, $s, $plain) = @_;
   return map {
     my $k = $_ + $h / 60; $k -= 6 while $k >= 6;
     my ($m) = sort { $a <=> $b } $k, 4 - $k, 1;
     my $v = 1 - $s / 100 * ($m > 0 ? $m : 0);
-    255 * ($v <= 0.0031308 ? 12.92 * $v : 1.055 * $v ** (1 / 2.4) - 0.055);
+    255 * ($plain ? $v : $v <= 0.0031308 ? 12.92 * $v : 1.055 * $v ** (1 / 2.4) - 0.055);
   } 5, 3, 1;
 }
 # Hue and saturation of white light in mired. If a lamp reports something else, it shows a color
@@ -304,10 +365,14 @@ sub WallDisplay_IsWhite {
   return abs($s - $ws) <= 8 && ($ws <= 25 || abs($h - $wh) <= 5) ? 1 : 0;
 }
 
-# State of a color lamp: (ct => kelvin) or (rgb => RRGGBB with full brightness), nothing if unknown
+# State of a color lamp: (effect => place in the list), (ct => kelvin) or (rgb => RRGGBB with full brightness), nothing if unknown
 sub WallDisplay_LampState {
   my ($e, $n) = @_;
   my $c = $e->{caps}{$n};
+  if ($c->{effect}) {                                         # while an effect runs, color and white are old values
+    my $i = WallDisplay_EffectState($e, $n);
+    return $i < 0 ? () : (effect => $i) if defined($i);
+  }
   my ($white, $color) = ($e->{white} && $c->{ct}, $e->{color} && $c->{rgb});
   if ($white && $color) {
     my $m = ReadingsVal($n, "colormode", ReadingsVal($n, "color_mode", ""));
@@ -323,8 +388,8 @@ sub WallDisplay_LampState {
     $v = int($v / 10 + 0.5) * 10;
     return (ct => $v) if $v >= 1000 && $v <= 10000;
   } elsif ($color) {
-    my @v = WallDisplay_Rgb($n, $color->{cmd});
-    if (!@v) { my @hs = WallDisplay_HueSat($e, $n); @v = WallDisplay_FromHueSat(@hs) if @hs; }
+    my @v = $e->{kind} eq "nanoleaf" ? () : WallDisplay_Rgb($n, $color->{cmd});   # there it contains the brightness
+    if (!@v) { my @hs = WallDisplay_HueSat($e, $n); @v = WallDisplay_FromHueSat(@hs, $e->{kind} eq "nanoleaf") if @hs; }
     return if !@v;
     my ($top) = sort { $b <=> $a } @v;
     return (rgb => sprintf("%02X%02X%02X", map { int($_ * 255 / $top + 0.5) } @v)) if $top;
@@ -339,8 +404,9 @@ sub WallDisplay_LampCommands {
   foreach my $n (@{$e->{members}}) {
     my $c = $e->{caps}{$n}{$what};
     my $x = $what eq "ct" && $c->{mired} ? int(1e6 / $v + 0.5) : $v;
+    $x = $e->{effects}[$v] if $what eq "effect";
     my $more = "";
-    if ($e->{kind} eq "hue" && $what eq "rgb") {              # for Hue a color contains the brightness, so it is sent along
+    if ($e->{kind} =~ /^(?:hue|nanoleaf)$/ && $what eq "rgb") {   # there a color contains the brightness, so it is sent along
       my (undef, $p) = WallDisplay_Light($e, $n);
       $more = " : pct $p" if $p > 0;
     }
@@ -376,6 +442,7 @@ sub WallDisplay_SaveColor {
 sub WallDisplay_LampValue {
   my ($e, $what, $v) = @_;
   return $e->{color} && $v =~ /^[0-9A-F]{6}\z/a if $what eq "rgb";
+  return $e->{effects} && $v =~ /^[0-9]{1,2}\z/a && $v < @{$e->{effects}} if $what eq "effect";
   return $e->{white} && $v =~ /^[0-9]{4,5}\z/a && $v >= $e->{white}[0] && $v <= $e->{white}[1];
 }
 
@@ -461,7 +528,7 @@ sub WallDisplay_Detect {
 }
 
 my %WallDisplay_Options = map { $_ => 1 }
-  qw(type field id order members source channel mirror guarded dimmable power powerDelay before min max step modes fans light color white colors);
+  qw(type field id order members source channel mirror guarded dimmable power powerDelay before min max step modes fans light color white colors effects);
 my %WallDisplay_MonitorOptions = map { $_ => 1 } qw(display field order name reading timeReading maxAge closed open);
 my %WallDisplay_MonitorKinds = (
   contact => { type => "contact", reading => "contact" },   motion => { type => "motion", reading => "occupancy" },
@@ -574,7 +641,7 @@ sub WallDisplay_Build {
       }
       $err //= "field $e->{field} is there twice in $r" if $e && grep { $_->{field} eq $e->{field} } @{$room{$r}};
       if ($err) { push @p, "$n: $err"; }
-      else      { $e->{room} = $r; $id{$e->{id}} = $e; push @{$room{$r}}, $e; }
+      else      { push @p, "$n: $e->{note}" if $e->{note}; $e->{room} = $r; $id{$e->{id}} = $e; push @{$room{$r}}, $e; }
     }
     my $m = AttrVal($n, "displayMonitor", "");
     if ($m ne "" && ($m !~ /\bdisplay=(\S+)/ || $1 eq $name)) {
@@ -596,7 +663,7 @@ sub WallDisplay_Build {
 
   # Which device concerns which rooms
   foreach my $r (keys %room) {
-    foreach my $e (@{$room{$r}}) { $c{watch}{$_}{$r} = 1 foreach @{$e->{members}}, grep { defined($_) } $e->{opt}{power}; }
+    foreach my $e (@{$room{$r}}) { $c{watch}{$_}{$r} = 1 foreach @{$e->{members}}, grep { defined($_) } $e->{opt}{power}, map { $e->{kind} eq "nanoleaf" ? WallDisplay_AuroraEvents($_) : undef } @{$e->{members}}; }
   }
   $c{watch}{$_->{dev}}{monitor} = 1 foreach @monitor;
 
@@ -606,20 +673,30 @@ sub WallDisplay_Build {
   $palette //= { colors => [], whites => [] };
   $palette->{colors} = [@WallDisplay_Colors] if !@{$palette->{colors}};
   $c{palette} = $palette;
-  my @lamps = grep { $_->{color} || $_->{white} } values %id;
+  my @lamps = grep { $_->{color} || $_->{white} || $_->{effects} } values %id;
 
   # Messages of the plan
   my $lang = AttrVal($name, "language", "de") eq "en" ? "en" : "de";
   my %el;
   foreach my $r (keys %room) {
-    $el{$r} = join(",", map {
+    my $elements = sub { join(",", map {
       my $e = $_; my $l = $e->{limits};
       my $more = $l ? sprintf(',"min":%s,"max":%s,"step":%s,"modes":[%s],"fans":[%s]', $l->{min}, $l->{max}, $l->{step},
                               map { my $x = $_; join(",", map { qq("$_") } @$x) } $l->{modes}, $l->{fans}) : $e->{lamp} ? ',"lamp":true' : "";
       $more .= sprintf(',"ct":[%d,%d],"whites":[%s]', @{$e->{white}}, join(",", @{WallDisplay_Whites($e, $palette)})) if $e->{white};
       $more .= ',"color":true' . (@{$e->{own}{colors}} ? sprintf(',"colors":[%s]', join(",", map { qq("$_") } @{$e->{own}{colors}})) : "") if $e->{color};
+      $more .= sprintf(',"effects":[%s]', join(",", map { '"' . WallDisplay_EffectLabel($_) . '"' } @{$e->{effects}})) if $e->{effects};
       sprintf('{"type":"%s","name":%s,"field":"%s","device":"%s"%s}', $e->{type}, $e->{name}, $e->{field}, $e->{id}, $more);
-    } @{$room{$r}});
+    } @{$room{$r}}); };
+    $el{$r} = $elements->();
+    my $cut;
+    while (length(WallDisplay_Bytes($el{$r})) > $WallDisplay_MaxBytes - 50) {   # better fewer effects than no plan
+      my ($e) = sort { @{$b->{effects}} <=> @{$a->{effects}} } grep { $_->{effects} } @{$room{$r}};
+      last if !$e;
+      pop @{$e->{effects}}; delete $e->{effects} if !@{$e->{effects}};
+      $cut = $e->{dev}; $el{$r} = $elements->();
+    }
+    push @p, "$cut: not all effects fit on the display, choose some with displayOptions effects=" if $cut;
   }
   $el{monitor} = join(",", map { sprintf('{"type":"%s","name":%s,"field":"%s","max_age":%d}', $_->{type}, $_->{name}, $_->{field}, $_->{maxAge}) } @monitor)
     if @monitor;
@@ -640,6 +717,7 @@ sub WallDisplay_Build {
   # With these problems the display would reject the plan, so it is not sent at all
   $c{unusable} = !@{$c{rooms}} || grep { /too long|more than/ } @p;
   $c{problems} = \@p;
+  $c{allEffects} = WallDisplay_AllEffects(\%c);
   return \%c;
 }
 
@@ -778,11 +856,12 @@ sub WallDisplay_RoomState {
     else              { $last->{$e->{id}} = [$s, $p]; }
     push @f, sprintf('"%s":"%s"', $f, $s);
     push @f, sprintf('"%s_pct":%d', $f, $p) if $e->{dim};
-    if ($e->{color} || $e->{white}) {                         # the first lamp that is on, otherwise the first one
+    if ($e->{color} || $e->{white} || $e->{effects}) {        # the first lamp that is on, otherwise the first one
       my ($n) = ((grep { (WallDisplay_Light($e, $_))[0] eq "on" } @{$e->{members}}), $e->{members}[0]);
       my %l = $s =~ /^(?:on|off)$/ ? WallDisplay_LampState($e, $n) : ();
       push @f, sprintf('"%s_ct":%d', $f, $l{ct}) if $l{ct};
       push @f, sprintf('"%s_rgb":"%s"', $f, $l{rgb}) if $l{rgb};
+      push @f, sprintf('"%s_effect":%d', $f, $l{effect}) if defined($l{effect});
     }
   }
   return "{" . join(",", @f) . "}";
@@ -905,6 +984,11 @@ sub WallDisplay_Rebuild {
   return;
 }
 
+sub WallDisplay_AllEffects {
+  my ($c) = @_;
+  return join("|", map { "$_=" . join(",", map { WallDisplay_EffectText($_) } @{WallDisplay_Effects($_, "nanoleaf")}) } grep { ($defs{$_}{TYPE} // "") eq "Aurora" } sort keys %{$c->{watch} // {}});
+}
+
 # Every minute: sign of life, and what changes without an event (weather, age of the gate)
 sub WallDisplay_Minute {
   my ($hash) = @_;
@@ -912,7 +996,10 @@ sub WallDisplay_Minute {
   return if IsDisabled($hash->{NAME});
   InternalTimer(gettimeofday() + 60, "WallDisplay_Minute", $hash, 0);
   my $c = $hash->{helper}{c};
-  return if !$c || $c->{unusable};
+  return if !$c;
+  my $all = WallDisplay_AllEffects($c);                       # a Nanoleaf tells its effects without an event
+  if ($all ne ($c->{allEffects} // "")) { WallDisplay_Later($hash); return; }
+  return if $c->{unusable};
   WallDisplay_Send($hash, "alive", 1);
   WallDisplay_SendState($hash, "weather");
   WallDisplay_SendState($hash, "monitor") if @{$c->{monitor}};
@@ -1064,7 +1151,7 @@ sub WallDisplay_Commands {
   if (defined($set)) {
     return undef if $set !~ /^(?:on|off)\z/;
     $cmd = "set $g " . (defined($o->{channel}) ? "$o->{channel} " : "") . $set;
-  } elsif (my ($what) = grep { defined($w->{$_}) } qw(ct rgb)) {
+  } elsif (my ($what) = grep { defined($w->{$_}) } qw(ct rgb effect)) {
     return undef if !WallDisplay_LampValue($e, $what, $w->{$what});
     $cmd = join("; ", WallDisplay_LampCommands($e, $what, $w->{$what}));
   } else {
@@ -1073,6 +1160,12 @@ sub WallDisplay_Commands {
          : $k eq "wled"   ? "set $g brightness " . int($pct * 255 / 100 + 0.5) : "set $g pct $pct";
   }
   push @before, "set $e->{dev} $set" if $o->{mirror} && defined($set);
+  my ($v) = $k eq "nanoleaf" ? grep { defined($_) && AttrVal($_, "startEffect", "") ne "" } map { WallDisplay_AuroraEvents($_) } @{$e->{members}} : ();
+  if (defined($v)) {                                          # it chooses startEffect after every start, also after one by a color. So say it again
+    my $timer = "$e->{dev}_an";
+    push @before, "cancel $timer quiet" if !defined($o->{power});
+    $cmd .= "; sleep 3 $timer quiet; $cmd" if grep({ defined($w->{$_}) } qw(ct rgb effect)) && (WallDisplay_Light($e, $e->{members}[0]))[0] ne "on";
+  }
   if (defined($o->{power})) {                                 # the light hangs on a switched socket
     my $timer = "$e->{dev}_an";
     push @before, "cancel $timer quiet";
@@ -1151,7 +1244,7 @@ sub WallDisplay_TestPick {
   if (($e->{kind} // "") eq "power") { $s{value} = $x->{$f} if defined($x->{$f}); return \%s; }
   $s{set} = $x->{$f} // "";
   $s{set} = "" if ($e->{class} // 0) == 2 && $s{set} =~ /^(?:open|closed|stopped)$/;
-  foreach (qw(pct mode fan target temp ct rgb)) { $s{$_} = $x->{"${f}_$_"} if defined($x->{"${f}_$_"}) && $x->{"${f}_$_"} ne ""; }
+  foreach (qw(pct mode fan target temp ct rgb effect)) { $s{$_} = $x->{"${f}_$_"} if defined($x->{"${f}_$_"}) && $x->{"${f}_$_"} ne ""; }
   return \%s;
 }
 sub WallDisplay_TestState { my ($hash, $e) = @_; return WallDisplay_TestPick(WallDisplay_RoomState($hash, $e->{room}), $e); }
@@ -1192,6 +1285,7 @@ sub WallDisplay_TestExpect {
   return $other if $key eq "toggle";
   return { rgb => $e->{keys}{colors}[$1 - 1] // "?" } if $key =~ /^color(\d)$/;
   return { ct => $e->{keys}{whites}[$1 - 1] // "?" } if $key =~ /^white(\d)$/;
+  return { effect => $1 - 1 } if $key =~ /^effect(\d+)$/;
   if ($key eq "up") { return $on eq "off" ? { set => "on" } : { pct => $p < 0 ? 100 : $p >= 80 ? 100 : (int($p / 20) + 1) * 20 }; }
   return undef if $on eq "off" || ($p >= 0 && $p <= 5);
   return { pct => $p < 0 ? 50 : $p <= 20 ? 5 : int(($p - 1) / 20) * 20 };
@@ -1226,6 +1320,7 @@ sub WallDisplay_TestReport {
   # A state may have changed a moment ago, so the message before the last one also counts
   my @sent = map { WallDisplay_TestPick($_, $e) } grep { defined($_) } $hash->{helper}{sent}{$r}, time() - ($hash->{helper}{sentAt}{$r} // 0) < 5 ? $hash->{helper}{sentBefore}{$r} : ();
   if (WallDisplay_Older(ReadingsVal($hash->{TRANSPORT}, "info_version", ""), 0, 13)) { delete @{$_}{qw(ct rgb)} foreach @sent; }   # unknown to older firmware
+  if (WallDisplay_Older(ReadingsVal($hash->{TRANSPORT}, "info_version", ""), 0, 16)) { delete $_->{effect} foreach @sent; }
   $bad->("display shows " . WallDisplay_TestText($s) . ", FHEM sent " . WallDisplay_TestText($sent[0])) if !grep { WallDisplay_TestSame($s, $_) } @sent;
   return if $r eq "monitor";
   $bad->("wrong device name " . ($x->{device} // "?")) if !defined($x->{pressed}) && ($x->{device} // "") ne $e->{id};
@@ -1237,6 +1332,7 @@ sub WallDisplay_TestReport {
     $e->{keys} = { colors => !$e->{color} ? [] : @{$e->{own}{colors}} ? $e->{own}{colors} : $c->{palette}{colors}, whites => $e->{white} ? WallDisplay_Whites($e, $c->{palette}) : [] };
     push @want, map { my $w = $_; map { "$w$_" } 1 .. @{$e->{keys}{"${w}s"}} } qw(white color) if $new;
   }
+  push @want, map { "effect$_" } 1 .. @{$e->{effects}} if $e->{effects} && !WallDisplay_Older(ReadingsVal($hash->{TRANSPORT}, "info_version", ""), 0, 16);
   @want = ($t->{key}) if defined($x->{pressed});
   my @k = ref($x->{keys}) eq "ARRAY" ? @{$x->{keys}} : ();
   $bad->("keys " . join(",", map { $_->{key} // "?" } @k) . " instead of " . join(",", @want)) if join(",", map { $_->{key} // "?" } @k) ne join(",", @want);
@@ -1583,7 +1679,7 @@ sub WallDisplay_Get {
   if ($cmd =~ /^(?:check|plan|states)$/) {
     my $c = $hash->{helper}{c} = WallDisplay_Build($hash);
     return join("\n", @{$c->{problems}} ? @{$c->{problems}} : "No problems found.", "",
-      map { my $r = $_; ("$r->{id}:", map { "  $_->{dev}: $_->{type}, recognised as $_->{kind}" . ($_->{white} ? ", white $_->{white}[0]-$_->{white}[1] K" : "") . ($_->{color} ? ", color" : "") } @{$c->{elements}{$r->{id}}}) } @{$c->{rooms}}) if $cmd eq "check";
+      map { my $r = $_; ("$r->{id}:", map { "  $_->{dev}: $_->{type}, recognised as $_->{kind}" . ($_->{white} ? ", white $_->{white}[0]-$_->{white}[1] K" : "") . ($_->{color} ? ", color" : "") . ($_->{effects} ? ", effects " . join(", ", map { WallDisplay_EffectLabel($_) } @{$_->{effects}}) : "") } @{$c->{elements}{$r->{id}}}) } @{$c->{rooms}}) if $cmd eq "check";
     return join("\n", map { "$_->[0] $_->[1]" } @{$c->{plan}}) if $cmd eq "plan";
     return join("\n", (map { "state/$_ " . WallDisplay_RoomState($hash, $_) } (map { $_->{id} } @{$c->{rooms}}), @{$c->{monitor}} ? "monitor" : ()),
       "state/weather " . WallDisplay_Weather($hash));
@@ -1712,6 +1808,7 @@ attr MyLamp displayName Ceiling</pre>
         <li>before="cancel x quiet|set y off": FHEM commands before every command.</li>
         <li>min, max, step, modes, fans: limits of an air conditioner.</li>
         <li>white=2700-5000: range of the white tone in kelvin, 0 = not offered. color=0: no colors. colors=FF0000,2700K: own keys for this lamp.
+            effects="Xmas tree,Warm White": only these effects of a Nanoleaf, in this order, 0 = none. Without it the first 12 are offered.
             Default: recognised for hue, zigbee and devices with colorpicker,CT, colorpicker,RGB or colorpicker,HEX in setList.</li>
       </ul></li>
     <li><a id="WallDisplay-attr-displayMonitor"></a>displayMonitor: shows the device on the read-only page: <code>contact</code>, <code>motion</code>, <code>power</code> or <code>gate</code>, then options
@@ -1846,6 +1943,7 @@ attr MyLamp displayName Decke</pre>
         <li>before="cancel x quiet|set y off": FHEM-Befehle vor jedem Befehl.</li>
         <li>min, max, step, modes, fans: Grenzen einer Klimaanlage.</li>
         <li>white=2700-5000: Bereich des Wei&szlig;tons in Kelvin, 0 = nicht anbieten. color=0: keine Farben. colors=FF0000,2700K: eigene Tasten f&uuml;r diese Lampe.
+            effects="Xmas tree,Warm White": nur diese Effekte eines Nanoleaf, in dieser Reihenfolge, 0 = keine. Ohne Angabe gibt es die ersten 12.
             Vorgabe: erkannt bei hue, zigbee und Ger&auml;ten mit colorpicker,CT, colorpicker,RGB oder colorpicker,HEX im setList.</li>
       </ul></li>
     <li><a id="WallDisplay-attr-displayMonitor"></a>displayMonitor: Zeigt das Ger&auml;t auf der reinen Anzeigeseite: <code>contact</code>, <code>motion</code>, <code>power</code> oder <code>gate</code>, danach Optionen

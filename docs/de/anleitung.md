@@ -264,7 +264,7 @@ Lampen, die ihren Weißton oder ihre Farbe ändern können, bekommen eine eigene
 
 ![Seite einer Lampe mit Tasten und Schiebern](../images/lamp-de.png)
 
-Was eine Lampe von Hue oder Zigbee2MQTT kann, wird erkannt. WLED, Nanoleaf und Tasmota haben bisher nur Helligkeit. Ein `dummy` oder ein anderes Gerät braucht im `setList` Befehle wie `ct:colorpicker,CT,154,1,500` und `rgb:colorpicker,RGB`. `get Panel check` zeigt das Ergebnis, zum Beispiel „white 2200-6500 K, color“.
+Was eine Lampe von Hue, Zigbee2MQTT oder Nanoleaf kann, wird erkannt. WLED und Tasmota haben bisher nur Helligkeit. Ein `dummy` oder ein anderes Gerät braucht im `setList` Befehle wie `ct:colorpicker,CT,154,1,500` und `rgb:colorpicker,RGB`. `get Panel check` zeigt das Ergebnis, zum Beispiel „white 2200-6500 K, color“.
 
 Die Vorlagen von FHEM für Zigbee2MQTT lassen `color_mode` weg. Dann schätzt das Modul aus Farbton und Sättigung, ob eine Lampe Weiß oder Farbe zeigt, und eine blasse Farbe kann als Weiß erscheinen. Genau wird es, wenn man `color_mode:0` aus dem `jsonMap` der Lampe entfernt.
 
@@ -279,11 +279,14 @@ Mit `lampControl sliders` beginnt die Seite mit Schiebern. Ohne `colors` gibt es
 
 | Wunsch | Attribut |
 |---|---|
+| Effekte eines Nanoleaf auswählen | `attr Nanoleaf displayOptions effects="Xmas tree,Warm White"` |
 | Eigene Farben für eine Lampe | `attr Sofa displayOptions colors=FF0000,00FF00,2700K` |
 | Anderer Bereich für den Weißton | `attr Sofa displayOptions white=2700-5000` |
 | Farbe oder Weißton ausblenden | `attr Sofa displayOptions color=0 white=0` |
 
-Braucht Firmware 0.13.0 und Modul 1.5.0. Das Display am ESP8266 hat nur 256 Farben, deshalb sehen die Schieber dort streifig aus. Die Lampe bekommt trotzdem die genaue Farbe.
+**Effekte eines Nanoleaf:** Ein Nanoleaf (Modul `31_Aurora.pm`) zeigt wie jede Lampe Weiß und Farbe und dazu die Effekte, die auf ihm gespeichert sind. Hat eine Lampe Effekte, stehen oben Symbole: Glühbirne für Weiß, Palette für Farbe, Sterne für Effekte. Ein Tipp auf einen Namen startet den Effekt, **Mehr** blättert weiter, der laufende Effekt ist umrahmt. Bis zu 12 Effekte passen, mit `displayOptions effects` sucht man sie aus. Andere Lampen bekommen Effekte über `setList`, zum Beispiel `effect:Candle#Light,Sunset`, `#` steht dort für ein Leerzeichen. Effektnamen mit Zeichen wie `;` oder `:` fehlen, weil FHEM sie im Befehl anders versteht. Ohne das Modul `98_AuroraEvents.pm` erfährt FHEM erst nach bis zu fünf Minuten, wenn der Effekt woanders gewechselt wurde. Braucht Firmware 0.16.0 und Modul 1.8.0.
+
+Für alles andere auf dieser Seite reichen Firmware 0.13.0 und Modul 1.5.0. Das Display am ESP8266 hat nur 256 Farben, deshalb sehen die Schieber dort streifig aus. Die Lampe bekommt trotzdem die genaue Farbe.
 
 ### Haus auf einen Blick
 
