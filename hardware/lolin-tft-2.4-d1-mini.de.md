@@ -10,7 +10,7 @@
 
 *Ein Testraum, aufgenommen auf einem echten D1 mini: Raumliste, Lampe aus und an.*
 
-Ein Haus mit 24 Räumen und 128 Geräten passt, dann ist noch rund 1/7 des Arbeitsspeichers frei.
+Ein Haus mit 24 Räumen und 128 Geräten lief im Test, der Plan kam dabei über USB statt über MQTT. Ist ein Haus zu groß, lehnt das Display den Plan ab.
 
 Der ESP8266 hat für die normale Firmware zu wenig Speicher. Für ihn gibt es deshalb eine schlanke Fassung mit eigenen Seiten. In FHEM ist alles gleich: dasselbe Modul, dieselben Attribute, derselbe Plan.
 

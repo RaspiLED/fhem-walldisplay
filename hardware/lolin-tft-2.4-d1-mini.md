@@ -10,7 +10,7 @@
 
 *A test room, captured on a real D1 mini (German texts): list of rooms, lamp off and on.*
 
-A house with 24 rooms and 128 devices fits, about 1/7 of the memory is then still free.
+A house with 24 rooms and 128 devices worked in a test, with the plan sent over USB instead of MQTT. If a house is too large, the display rejects the plan.
 
 The ESP8266 has too little memory for the normal firmware. So there is a slim version for it with pages of its own. In FHEM everything is the same: same module, same attributes, same plan.
 
