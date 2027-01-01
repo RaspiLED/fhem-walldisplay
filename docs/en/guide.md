@@ -172,6 +172,8 @@ In the input field of FHEMWEB simply use new lines instead of `\`. `get Panel ch
 | `rooms` with floors | `<id> <id of the floor> <name>` | `kitchen ground Kitchen` |
 | `floors`, optional | `<id> <name>` | `ground Ground floor` |
 | `dim`, optional | `<seconds> [<percent>]` | `60 10` |
+| `colors`, optional | up to 9 colors and up to 4 whites | `FF0000 FF7000 2700K` |
+| `lampControl`, optional | `keys` or `sliders` | `sliders` |
 
 | Attribute of the device | Syntax | Example |
 |---|---|---|
@@ -222,6 +224,31 @@ attr Panel neverControl MyGate|MyDoorOpener
 Weather and outdoor temperature are optional: `weatherDevice` (DWD_OpenData) and `outdoorTemp`. All attributes and readings are explained in `help WallDisplay`.
 
 Limits: 10 floors, 24 rooms, 16 elements per room, 128 in total.
+
+### Colored lamps
+
+Lamps that can change their white or their color get a page of their own. Tap the name of the lamp in the room to open it. At the top you choose between **White** and **Color**, the key next to it changes between **keys** for fixed colors and **sliders** for every color. A slider switches when you let go.
+
+![Page of a lamp with keys and sliders](../images/lamp-en.png)
+
+The display recognises what a Hue or Zigbee2MQTT lamp can do. WLED, Nanoleaf and Tasmota only have brightness for now. For a `dummy` or another device, `setList` needs commands like `ct:colorpicker,CT,154,1,500` and `rgb:colorpicker,RGB`. `get Panel check` shows the result, for example "white 2200-6500 K, color".
+
+The colors of the keys come from FHEM and apply to all lamps, up to 9 colors as `RRGGBB` and up to 4 whites in kelvin:
+```
+attr Panel colors FF0000 FF7000 FFD800 00C800 0028FF 2700K 4000K
+attr Panel lampControl sliders
+```
+`lampControl sliders` opens the page with sliders first. Without `colors` there are nine common colors, and the whites are spread over the range of the lamp.
+
+**Saving a color on the display:** set the color with the sliders, go back to the keys, hold a key and answer "Save here?" with Yes. FHEM changes the attribute `colors`, for other displays with the same list, too. To keep it after a restart of FHEM, click "Save config".
+
+| Wish | Attribute |
+|---|---|
+| Own colors for one lamp | `attr Sofa displayOptions colors=FF0000,00FF00,2700K` |
+| Other range of the white | `attr Sofa displayOptions white=2700-5000` |
+| Hide colors or white | `attr Sofa displayOptions color=0 white=0` |
+
+Needs firmware 0.13.0 and module 1.5.0. On the ESP8266 the display has only 256 colors, so the sliders look striped. The lamp still gets the exact color.
 
 ### House at a glance
 

@@ -11,7 +11,7 @@
 namespace self_test {
 using namespace rooms;
 
-struct Key { const char *name; lv_obj_t *o; bool hold; };
+struct Key { std::string name; lv_obj_t *o; bool hold; int mode = -1; };   // mode: the page of a lamp this key lies on
 // Filled by remote_test.h. press: puts a simulated finger on the middle of a key
 static std::function<void()> begin, end;
 static std::function<void(lv_obj_t *, int)> press;
@@ -38,6 +38,8 @@ static std::string state_of(const Element &x) {
   if (is_shutter(x.type)) s = z.move == 'X' ? "offline" : z.move == 'o' ? "opening" : z.move == 'c' ? "closing" : "";
   std::string t = std::string("{\"set\":\"") + s + "\"";
   if (x.type == LIGHT || is_shutter(x.type)) t += ",\"pct\":" + std::to_string(z.pct);
+  if (z.ct > 0) t += ",\"ct\":" + std::to_string(z.ct);
+  if (z.rgb >= 0) t += ",\"rgb\":" + quoted(hex(z.rgb));
   if (x.type == CLIMATE) {
     if (z.mode >= 0) t += std::string(",\"mode\":\"") + MODES[z.mode] + "\"";
     if (z.fan >= 0) t += ",\"fan\":" + quoted(x.li.fans[z.fan]);
@@ -58,14 +60,18 @@ static std::vector<Key> keys_of(int e) {
   Slot *s = slot_of(e);
   if (!s || is_readonly(t)) return {};
   if (is_wide(t)) return {{"toggle", s->wide, false}, {"hold", s->wide, true}};
-  return {{"up", s->b[0], false}, {is_shutter(t) ? "stop" : "toggle", s->b[1], false}, {"down", s->b[2], false}};
+  std::vector<Key> l = {{"up", s->b[0], false}, {is_shutter(t) ? "stop" : "toggle", s->b[1], false}, {"down", s->b[2], false}};
+  if (!is_lamp(el(e))) return l;
+  for (int i = 0; i < (int) el(e).la.whites.size(); i++) l.push_back({"white" + std::to_string(i + 1), lamp.white[i], false, WHITE_MODE});
+  if (el(e).la.color) for (int i = 0; i < (int) lamp_colors(el(e)).size(); i++) l.push_back({"color" + std::to_string(i + 1), lamp.color[i], false, COLOR_MODE});
+  return l;
 }
 
 // What really stands on the screen
 static std::string shown_text(int e) {
   if (el(e).type == CLIMATE) return climate.e == e ? lv_label_get_text(climate.power_t) : "";
   Slot *s = slot_of(e);
-  return s ? lv_label_get_text(is_wide(el(e).type) ? s->wide_t : s->label) : "";
+  return s ? lv_label_get_text(is_wide(el(e).type) ? s->wide_t : is_lamp(el(e)) ? s->name_t : s->label) : "";
 }
 
 static void send_report(const std::string &fields) { mqtt_->publish(prefix + "/test_report", "{\"id\":\"" + id + "\"," + fields + "}"); }
@@ -128,6 +134,7 @@ static void loop() {
     }
     state_before = state_of(x); keys_done.clear(); key_ = 0; phase = 1;
   }
+  if (phase == 1 && lamp.e >= 0) { lamp.e = -1; show(view); }   // the keys are counted in the room
   auto keys = keys_of(e_);
   if (real) while (key_ < (int) keys.size() && only_key != keys[key_].name) key_++;
   if (phase == 1) {
@@ -138,10 +145,14 @@ static void loop() {
     }
     test_log.clear(); last_sent.clear();
     if (real) state_before = state_of(x);
+    if (keys[key_].mode >= 0) {   // these lie on the page of the lamp
+      bool before = lamp.sliders; lamp.sliders = false; open_lamp(e_); lamp.mode = keys[key_].mode; show_lamp(); lamp.sliders = before;
+    }
     press(keys[key_].o, keys[key_].hold ? 600 : 80);
     pause_ms = keys[key_].hold ? 750 : 200; phase = 2; return;
   }
   // The key was pressed, collect what it did
+  if (lamp.e >= 0) { lamp.e = -1; show(view); keys = keys_of(e_); }
   if (x.type == CLIMATE && !real) { if (x.pe.unsent) send_collected(e_); x.pe = Pending(); paint_climate(); }
   std::string c;
   if (real) { if (last_sent.size() > 2) c = last_sent.substr(1, last_sent.size() - 2); }

@@ -127,11 +127,11 @@ font:
     id: font_weather
     size: ${(48 * zoom) | round | int}
     glyphs: ["\uE81A", "\uF159", "\uF172", "\uE2BD", "\uF176", "\uE2CD", "\uEBDB", "\uE818"]
-  # Overview on the home page: lightbulb, power, roller_shades, thermostat, door_front, bolt
+  # Overview on the home page: lightbulb, power, roller_shades, thermostat, door_front, bolt. Page of a lamp: tune, apps
   - file: "gfonts://Material Symbols Outlined"
     id: font_symbols
     size: ${(20 * zoom) | round | int}
-    glyphs: ["\uE0F0", "\uE63C", "\uEC12", "\uE1FF", "\uEFFC", "\uEA0B"]
+    glyphs: ["\uE0F0", "\uE63C", "\uEC12", "\uE1FF", "\uEFFC", "\uEA0B", "\uE429", "\uE5C3"]
 
 lvgl:
   displays: [lcd]

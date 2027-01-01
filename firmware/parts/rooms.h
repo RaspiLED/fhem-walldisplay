@@ -21,12 +21,13 @@
 #include "pico_mqtt.h"   // ESPHome has no MQTT for the Raspberry Pi Pico
 #endif
 #include "texts.h"
+#include "lamp.h"
 
 namespace rooms {
 
 static const char *const LOG = "rooms";
 static const int VERSION = 3;
-static const char *const FIRMWARE = "0.12.0";
+static const char *const FIRMWARE = "0.13.0";
 static std::string board;   // name of the board file, tells FHEM which file is the right one for an update
 static const int MAX_FLOORS = 10, MAX_ROOMS = 24, MAX_PER_ROOM = 16, MAX_ELEMENTS = 128, MAX_BYTES = 2048;
 
@@ -43,6 +44,7 @@ struct State {
   int16_t target = -1;   // tenths of a degree
   float value = NAN;     // room temperature or watts
   int64_t ts = 0;
+  int ct = -1; int32_t rgb = -1;   // lamps: kelvin or color, whichever shines
 };
 // Climate values chosen on the display but not yet confirmed
 struct Pending {
@@ -53,17 +55,20 @@ struct Pending {
 struct Name { std::string t[2]; const char *get() const { return t[lang].c_str(); } };
 // What a climate device can do, comes with the plan. Temperatures in tenths.
 struct Limits { int min = 180, max = 300, step = 5; std::vector<int> modes{0, 1, 2, 3, 4}; std::vector<std::string> fans{"auto", "1", "2", "3", "4"}; };
-struct Element { int room; Type type; Name name; std::string field, device; int max_age; bool lamp; State st; Pending pe; Limits li; };
+// What a lamp can do besides brightness, comes with the plan. No whites and no range: no white. Own colors replace those of the plan
+struct Lamp { int min = 0, max = 0; bool color = false; std::vector<int> whites; std::vector<uint32_t> colors; bool any() const { return color || max; } };
+struct Element { int room; Type type; Name name; std::string field, device; int max_age; bool lamp; State st; Pending pe; Limits li; Lamp la; };
 struct Floor { std::string id; Name name; };
 struct Room { std::string id; Name name; int floor; std::string raw; bool here; };
 struct Plan {
   std::string rev, raw; int start = 0, monitor = -1, lang = DE, dim_after = 0, dim_to = 0;   // dim: seconds without a touch (0 = never), percent
+  std::vector<uint32_t> colors; bool sliders = false;   // keys of the color lamps, and whether their page starts with sliders
   std::vector<Floor> floors; std::vector<Room> rooms; std::vector<Element> elements;
 };
 static Plan plan, incoming;
 static uint32_t incoming_since = 0; static int attempts = 0;
 
-struct Slot { lv_obj_t *box, *label, *b[3], *s[3], *wide, *wide_t, *value; int e; };
+struct Slot { lv_obj_t *box, *label, *b[3], *s[3], *wide, *wide_t, *value, *name, *name_t, *dot; int e; };   // name: key of a color lamp, opens its page
 // Sizes: the pages were drawn for 172 x 320 pixels. A larger display gives wider keys and more lines by itself.
 // Texts, keys and gaps grow with zoom, which the board file sets, because the fonts are made when building. Not before the display exists.
 static float zoom = 1;
@@ -85,6 +90,14 @@ struct View { lv_obj_t *title, *foot, *foot_t; Slot slot[N_SLOTS]; int room = 0,
 static View view, watch;   // room page and read-only page
 struct ClimatePanel { lv_obj_t *box, *power, *power_t, *temp, *minus, *plus, *target, *mode, *mode_t, *fan, *fan_t; int e = -1; };
 static ClimatePanel climate;
+// Page of a color lamp, lies over the room. Keys for fixed colors or sliders for every color
+enum { S_BRIGHT, S_HUE, S_SAT, S_TONE, N_SLIDERS };
+struct Slider { lv_obj_t *name, *value, *bar, *part[6], *mark; int parts; float at = 0; };
+struct LampPage {
+  lv_obj_t *box, *tab[2], *tab_t[2], *view, *up, *power, *down, *color[MAX_COLORS], *white[MAX_WHITES], *white_t[MAX_WHITES], *ask, *ask_dot;
+  Slider s[N_SLIDERS]; int e = -1, mode = COLOR_MODE, hue = 30, sat = 100, kelvin = 2700, bright = 50, slot = -1; std::string save; bool sliders = false, sliding = false; uint32_t until = 0;
+};
+static LampPage lamp;
 static lv_obj_t *list_title, *list_b[N_LIST], *list_t[N_LIST], *tiles_;
 static int list_target[N_LIST], list_floor = -1, list_page = 0, tile = 0;
 // Home page without guest Wi-Fi: one line per kind of device, below them doors, gates and power
@@ -135,6 +148,7 @@ static bool is_shutter(Type t) { return t == SHUTTER || t == SHUTTER_EST; }
 static bool is_wide(Type t) { return t == SWITCH || t == GUARDED; }
 static bool is_readonly(Type t) { return t >= CONTACT; }
 static int kind(Type t) { return t == CLIMATE ? 1 : is_shutter(t) ? 2 : 0; }
+static bool is_lamp(const Element &x) { return x.type == LIGHT && x.la.any(); }
 static int height(Type t) { return px(t == CLIMATE ? 206 : is_readonly(t) ? 36 : is_wide(t) ? 42 : 72); }
 
 static void visible(lv_obj_t *o, bool yes) {
@@ -142,7 +156,11 @@ static void visible(lv_obj_t *o, bool yes) {
 }
 static void set_text(lv_obj_t *o, const std::string &t) { lv_label_set_text(o, t.c_str()); }
 static void set_color(lv_obj_t *o, uint32_t c) { lv_obj_set_style_text_color(o, lv_color_hex(c), 0); }
+// The color of a lamp, never one of the display itself
+static void fill(lv_obj_t *o, uint32_t c) { lv_obj_set_style_bg_color(o, lv_color_hex(c), 0); }
 static void set_bg(lv_obj_t *o, uint32_t c) { lv_obj_set_style_bg_color(o, lv_color_hex(c), 0); }
+
+static int height(const Element &x) { return is_lamp(x) ? px(76) : height(x.type); }
 
 // "Name: state". If it is too wide, the name is shortened, never the state.
 static int text_width(const std::string &t) {
@@ -176,14 +194,14 @@ static int layout(int room, int page, int *out, int *n, int *page_kind) {
   int total = 0, count = 0, first = -1; bool mixed = false;
   for (int e = 0; e < n_elements(); e++) {
     if (el(e).room != room) continue;
-    total += (count ? gap() : 0) + height(el(e).type); count++;
+    total += (count ? gap() : 0) + height(el(e)); count++;
     if (first < 0) first = kind(el(e).type); else if (kind(el(e).type) != first) mixed = true;
   }
   int limit = !mixed && total <= room_single() && count <= n_slots() && first != 1 ? room_single() : room_paged();
   int p = 0, h = 0, in_page = 0, before = -1; *n = 0; *page_kind = 0;
   for (int e = 0; e < n_elements(); e++) {
     if (el(e).room != room) continue;
-    int he = height(el(e).type), k = kind(el(e).type);
+    int he = height(el(e)), k = kind(el(e).type);
     if (before >= 0 && (h + gap() + he > limit || k != before || in_page >= n_slots())) { p++; h = 0; in_page = 0; }
     h += (h ? gap() : 0) + he; before = k; in_page++;
     if (p == page && *n < n_slots()) { out[(*n)++] = e; *page_kind = k; }
@@ -207,7 +225,7 @@ static std::string state_text(const Element &x) {
   return t + text(T_ON);
 }
 
-static std::string shown(const Element &x) { return fit(x.name.get(), state_text(x), content() - (is_wide(x.type) ? px(8) : 0)); }
+static std::string shown(const Element &x) { return fit(x.name.get(), state_text(x), content() - px(is_wide(x.type) ? 8 : is_lamp(x) ? 44 : 0)); }
 
 static void paint_readonly(Slot &s, const Element &x) {
   std::string v = "?"; uint32_t c = 0xFFFFFF;
@@ -228,6 +246,9 @@ static void paint_readonly(Slot &s, const Element &x) {
   set_text(s.label, x.name.get()); set_color(s.label, 0xA0A0A0);
   set_text(s.value, v); set_color(s.value, c);
 }
+
+// What shines now, as a color on the screen
+static uint32_t lamp_color(const Element &x) { return x.st.ct > 0 ? of_white(x.st.ct) : x.st.rgb >= 0 ? (uint32_t) x.st.rgb : ui::NO_COLOR; }
 
 static void paint_climate() {
   if (climate.e < 0) return;
@@ -254,22 +275,31 @@ static void paint(Slot &s) {
     set_text(s.wide_t, shown(x)); set_bg(s.wide, on ? 0x1B7F3A : 0x333333);
   } else {
     set_text(s.label, shown(x)); set_color(s.label, 0xFFFFFF);
+    if (is_lamp(x)) { set_text(s.name_t, shown(x)); fill(s.dot, lamp_color(x)); }
     set_bg(s.b[1], on ? 0xFFC04D : 0x333333); set_color(s.s[1], on ? 0x000000 : 0xFFFFFF);
   }
 }
+static void paint_lamp();
 static void repaint() {
   for (auto &s : view.slot) paint(s);
   for (auto &s : watch.slot) paint(s);
-  paint_climate();
+  paint_climate(); paint_lamp();
 }
 
 static std::string waiting() { return std::string(text(T_WAIT_FOR)) + " " + home_name; }   // no plan or no states yet
 
+static void show_lamp();
+static void open_lamp(int e);
 static void show(View &v) {
   bool main = &v == &view, empty = plan.rooms.empty() || (!main && plan.monitor < 0);
   if (main) climate.e = -1;
   int list[N_SLOTS], n = 0, k = 0, pages = 1;
   if (!empty) pages = layout(v.room, v.page, list, &n, &k);
+  if (main) visible(lamp.box, lamp.e >= 0);
+  if (main && lamp.e >= 0) {   // instead of the room
+    for (auto &s : v.slot) { s.e = -1; if (s.box) visible(s.box, false); }
+    visible(climate.box, false); visible(v.foot, false); show_lamp(); return;
+  }
   set_text(v.title, empty ? (main ? waiting() : text(T_NO_VALUES)) : main ? plan.rooms[v.room].name.get() : text(T_MONITOR));
   int y = page_top(); bool panel = false;
   for (int i = 0; i < n_slots(); i++) {
@@ -278,12 +308,13 @@ static void show(View &v) {
     if (s.e >= 0 && el(s.e).type == CLIMATE) { climate.e = s.e; panel = true; s.e = -1; }
     visible(s.box, s.e >= 0);
     if (s.e < 0) continue;
-    Type t = el(s.e).type; int h = height(t);
+    Type t = el(s.e).type; int h = height(el(s.e)); bool colored = is_lamp(el(s.e));
     lv_obj_set_y(s.box, y); lv_obj_set_height(s.box, h); y += h + gap();
-    visible(s.label, !is_wide(t)); visible(s.value, is_readonly(t));
+    visible(s.label, !is_wide(t) && !colored); visible(s.value, is_readonly(t));
     if (main) {
       visible(s.wide, is_wide(t));
-      for (auto *b : s.b) visible(b, !is_wide(t) && !is_readonly(t));
+      visible(s.name, colored);
+      for (auto *b : s.b) { visible(b, !is_wide(t) && !is_readonly(t)); lv_obj_set_y(b, px(colored ? 36 : 22)); lv_obj_set_height(b, px(colored ? 40 : 50)); }
       lv_label_set_text(s.s[1], is_shutter(t) ? LV_SYMBOL_STOP : LV_SYMBOL_POWER);
     }
     paint(s);
@@ -298,7 +329,7 @@ static void show(View &v) {
   }
 }
 
-static void open_room(int r) { view.room = r; view.page = 0; show(view); }
+static void open_room(int r) { lamp.e = -1; view.room = r; view.page = 0; show(view); }
 
 // Selection: floors first, then rooms. If not everything fits, "More" turns the page.
 static void show_list() {
@@ -336,6 +367,18 @@ static void list_click(lv_event_t *ev) {
   show_tile(ROOM);
 }
 
+// 0 brighter, 1 on or off, 2 darker
+static void switch_light(int e, int k) {
+  const State &z = el(e).st;
+  if (k == 1) send_set(e, z.on ? "off" : "on");
+  if (k == 0) {
+    if (!z.on) send_set(e, "on");
+    else send_pct(e, z.pct < 0 ? 100 : std::min(100, (z.pct / 20 + 1) * 20));
+  }
+  if (k == 2 && z.on && (z.pct < 0 || z.pct > 5))   // darker stops at 5 %
+    send_pct(e, z.pct < 0 ? 50 : std::max(5, (z.pct - 1) / 20 * 20));
+}
+
 // user_data = slot * 4 + key (0 up, 1 middle, 2 down, 3 wide)
 static void click(lv_event_t *ev) {
   int c = (int) (intptr_t) lv_event_get_user_data(ev), k = c % 4, e = view.slot[c / 4].e;
@@ -350,13 +393,150 @@ static void click(lv_event_t *ev) {
     return;
   }
   if (hold) return;
-  if (k == 1) send_set(e, z.on ? "off" : "on");
-  if (k == 0) {
-    if (!z.on) send_set(e, "on");
-    else send_pct(e, z.pct < 0 ? 100 : std::min(100, (z.pct / 20 + 1) * 20));
+  switch_light(e, k);
+}
+
+// ---------- Page of a color lamp ----------
+static const std::vector<uint32_t> &lamp_colors(const Element &x) { return x.la.colors.empty() ? plan.colors : x.la.colors; }
+
+static void set_slider(int i, float at, const std::string &value) {
+  Slider &s = lamp.s[i]; s.at = at;
+  set_text(s.value, value); lv_obj_align(s.value, LV_ALIGN_TOP_RIGHT, 0, lv_obj_get_y_aligned(s.name));
+  lv_obj_set_x(s.mark, lroundf(at * (content() - px(8))));
+  if (i == S_BRIGHT) lv_obj_set_width(s.part[0], std::max(1, (int) lroundf(at * content())));
+}
+static void paint_sliders() {
+  const Lamp &l = el(lamp.e).la;
+  set_slider(S_BRIGHT, lamp.bright / 100.0f, percent(lamp.bright));
+  if (l.max) set_slider(S_TONE, white_place(lamp.kelvin, l.min, l.max), std::to_string(lamp.kelvin) + " K");
+  if (!l.color) return;
+  set_slider(S_HUE, lamp.hue / 359.0f, std::to_string(lamp.hue) + "°");
+  set_slider(S_SAT, lamp.sat / 100.0f, percent(lamp.sat));
+  lv_obj_set_style_bg_grad_color(lamp.s[S_SAT].part[0], lv_color_hex(from_hue(lamp.hue, 100)), 0);
+}
+// Shows the state of the lamp. A slider under the finger or just left stays where it is
+static void paint_lamp() {
+  if (lamp.e < 0) return;
+  const Element &x = el(lamp.e); const State &z = x.st;
+  set_text(view.title, fit(x.name.get(), state_text(x), (width() - px(68)) * 9 / 10));   // bold is wider
+  set_bg(lamp.power, z.on == 1 ? ui::ACTIVE : ui::KEY);
+  set_color(lv_obj_get_child(lamp.power, 0), z.on == 1 ? ui::ON_ACTIVE : ui::TEXT);
+  auto &c = lamp_colors(x); bool found = false;
+  auto frame = [&](lv_obj_t *o, bool yes) { lv_obj_set_style_border_width(o, yes && !found ? px(3) : 0, 0); found = found || yes; };
+  for (int i = 0; i < (int) c.size(); i++) frame(lamp.color[i], z.rgb >= 0 && same_color(z.rgb, c[i]));
+  found = false;
+  for (int i = 0; i < (int) x.la.whites.size(); i++) frame(lamp.white[i], same_white(z.ct, x.la.whites[i]));
+  if (lamp.sliding || lamp.until) return;
+  if (z.pct >= 0) lamp.bright = z.pct;
+  if (z.ct > 0) lamp.kelvin = std::clamp(z.ct, std::max(x.la.min, 1), std::max(x.la.max, 1));
+  if (z.rgb >= 0) to_hue(z.rgb, lamp.hue, lamp.sat);
+  paint_sliders();
+}
+static void show_lamp() {
+  const Element &x = el(lamp.e); const Lamp &l = x.la; auto &c = lamp_colors(x);
+  bool two = l.color && l.max, color = lamp.mode == COLOR_MODE;
+  const int w = content(), k = px(42), space = px(4), rest = w - k - space, top = px(88), left = room_single() - top;
+  for (int i = 0; i < 2; i++) {
+    visible(lamp.tab[i], two || (i == COLOR_MODE) == color);
+    lv_obj_set_width(lamp.tab[i], two ? (rest - space) / 2 : rest); lv_obj_set_x(lamp.tab[i], two && i ? (rest + space) / 2 : 0);
+    set_bg(lamp.tab[i], i == lamp.mode ? ui::TAB : ui::TAB_OTHER); set_color(lamp.tab_t[i], i == lamp.mode ? ui::TEXT : ui::QUIET);
+    set_text(lamp.tab_t[i], text(i == COLOR_MODE ? T_COLOR : T_WHITE));
   }
-  if (k == 2 && z.on && (z.pct < 0 || z.pct > 5))   // darker stops at 5 %
-    send_pct(e, z.pct < 0 ? 50 : std::max(5, (z.pct - 1) / 20 * 20));
+  lv_label_set_text(lv_obj_get_child(lamp.view, 0), lamp.sliders ? "\uE5C3" : "\uE429");
+  visible(lamp.up, !lamp.sliders); visible(lamp.down, !lamp.sliders);
+  const int b = (w - 2 * space) / 3;
+  lv_obj_set_x(lamp.power, lamp.sliders ? 0 : (w - b) / 2); lv_obj_set_width(lamp.power, lamp.sliders ? w : b);
+  // As large as the display allows, at most three keys in a row
+  int n = c.size(), rows = (n + 2) / 3, h = rows ? std::min((left - (rows - 1) * space) / rows, px(70)) : 0;
+  for (int i = 0; i < MAX_COLORS; i++) {
+    bool used = !lamp.sliders && color && i < n;
+    visible(lamp.color[i], used);
+    if (!used) continue;
+    lv_obj_set_pos(lamp.color[i], i % 3 * (w - b) / 2, top + i / 3 * (h + space)); lv_obj_set_size(lamp.color[i], b, h); fill(lamp.color[i], c[i]);
+  }
+  n = l.whites.size(); h = n ? std::min((left - (n - 1) * space) / n, px(50)) : 0;
+  for (int i = 0; i < MAX_WHITES; i++) {
+    bool used = !lamp.sliders && !color && i < n;
+    visible(lamp.white[i], used);
+    if (!used) continue;
+    lv_obj_set_pos(lamp.white[i], 0, top + i * (h + space)); lv_obj_set_size(lamp.white[i], w, h); fill(lamp.white[i], of_white(l.whites[i]));
+    set_text(lamp.white_t[i], std::to_string(l.whites[i]) + " K");
+  }
+  static const Text NAME[] = {T_BRIGHTNESS, T_HUE, T_SATURATION, T_TONE};
+  int step = std::min(left / 3, px(76)), y = top;
+  for (int i = 0; i < N_SLIDERS; i++) {
+    Slider &s = lamp.s[i]; bool used = lamp.sliders && (i == S_BRIGHT || (i == S_TONE) != color);
+    for (auto *o : {s.name, s.value, s.bar}) visible(o, used);
+    if (!used) continue;
+    lv_label_set_text(s.name, text(NAME[i])); lv_obj_set_y(s.name, y); lv_obj_set_y(s.bar, y + px(20)); lv_obj_set_height(s.bar, step - px(24));
+    y += step;
+  }
+  for (int i = 0; l.max && i < 6; i++) {   // what this lamp can do, from warm to cold
+    lv_obj_t *o = lamp.s[S_TONE].part[i];
+    fill(o, of_white(white_at(i / 6.0f, l.min, l.max))); lv_obj_set_style_bg_grad_color(o, lv_color_hex(of_white(white_at((i + 1) / 6.0f, l.min, l.max))), 0);
+  }
+  visible(lamp.ask, false); lamp.slot = -1;
+  paint_lamp();
+}
+static void open_lamp(int e) {
+  const Element &x = el(e);
+  lamp.e = e; lamp.sliding = false; lamp.until = 0;
+  lamp.mode = !x.la.color || (x.la.max && x.st.ct > 0) ? WHITE_MODE : COLOR_MODE;
+  show(view);
+}
+static void name_click(lv_event_t *ev) { int e = view.slot[(int) (intptr_t) lv_event_get_user_data(ev)].e; if (e >= 0 && is_lamp(el(e))) open_lamp(e); }
+
+static bool lamp_ready() { return lamp.e >= 0 && (el(lamp.e).st.on == 0 || el(lamp.e).st.on == 1); }   // unknown or offline: switch nothing
+
+// Keys: 0 and 1 white or color, 2 keys or sliders, 3 up, 4 power, 5 down, 6 save, 7 do not save, 10.. colors, 20.. whites
+static void lamp_click(lv_event_t *ev) {
+  int k = (int) (intptr_t) lv_event_get_user_data(ev); bool hold = lv_event_get_code(ev) == LV_EVENT_LONG_PRESSED;
+  if (lamp.e < 0) return;
+  const Element &x = el(lamp.e); const State &z = x.st;
+  if (k < 2) { lamp.mode = k; show_lamp(); return; }
+  if (k == 2) { lamp.sliders = !lamp.sliders; show_lamp(); return; }
+  if (k == 7) { show_lamp(); return; }
+  if (!lamp_ready()) return;
+  if (k <= 5) { switch_light(lamp.e, k - 3); return; }
+  bool white = k >= 20; int i = k - (white ? 20 : 10);
+  if (k == 6) {
+    if (lamp.slot >= 0) send(lamp.e, lamp.save);
+    show_lamp(); return;
+  }
+  auto &c = lamp_colors(x);
+  if (i >= (int) (white ? x.la.whites.size() : c.size())) return;
+  if (!hold) { lamp.until = 0; send(lamp.e, white ? white_command(x.la.whites[i]) : color_command(c[i])); return; }
+  // Long press: put what shines now on this key
+  if (white ? z.ct <= 0 || z.ct == x.la.whites[i] : z.rgb < 0 || (uint32_t) z.rgb == c[i]) return;
+  lamp.slot = i;   // what is shown with the question is saved, even if the lamp changes meanwhile
+  lamp.save = "\"save\":" + std::to_string(i) + "," + (white ? white_command(std::clamp(z.ct, x.la.min, x.la.max)) : color_command(z.rgb));
+  fill(lamp.ask_dot, lamp_color(x));
+  lv_label_set_text(lv_obj_get_child(lamp.ask, 0), text(T_SAVE_HERE));
+  lv_label_set_text(lv_obj_get_child(lv_obj_get_child(lamp.ask, 2), 0), text(T_YES)); lv_label_set_text(lv_obj_get_child(lv_obj_get_child(lamp.ask, 3), 0), text(T_NO));
+  visible(lamp.ask, true);
+}
+
+// The finger on a slider. Only the last place is sent, when it lifts
+static void slide(lv_event_t *ev) {
+  int i = (int) (intptr_t) lv_event_get_user_data(ev); auto code = lv_event_get_code(ev);
+  if (!lamp_ready()) return;
+  const Element &x = el(lamp.e);
+  if (code == LV_EVENT_PRESSED) lamp.sliding = true;
+  if (!lamp.sliding) return;
+  if (code == LV_EVENT_PRESSED || code == LV_EVENT_PRESSING) {
+    lv_point_t p; lv_area_t a; lv_indev_get_point(lv_indev_active(), &p); lv_obj_get_coords(lamp.s[i].bar, &a);
+    float at = std::clamp((float) (p.x - a.x1 - px(4)) / (content() - px(8)), 0.0f, 1.0f);
+    if (i == S_BRIGHT) lamp.bright = std::max(1, (int) lroundf(at * 100));
+    if (i == S_HUE) lamp.hue = lroundf(at * 359);
+    if (i == S_SAT) lamp.sat = lroundf(at * 100);
+    if (i == S_TONE) lamp.kelvin = white_at(at, x.la.min, x.la.max);
+    paint_sliders(); return;
+  }
+  lamp.sliding = false;
+  if (code != LV_EVENT_RELEASED) { paint_lamp(); return; }
+  lamp.until = (esphome::millis() + SETTLE_MS) | 1;
+  if (i == S_BRIGHT) send_pct(lamp.e, lamp.bright);
+  else send(lamp.e, i == S_TONE ? white_command(lamp.kelvin) : color_command(from_hue(lamp.hue, lamp.sat)));
 }
 
 // Climate keys: 0 power, 1 minus, 2 plus, 3 mode, 4 fan. Everything but power is collected, see tick().
@@ -566,6 +746,12 @@ static std::string read_overview(const std::string &t, Plan &p) {
     if (p.dim_after < 0 || p.dim_after > 86400 || p.dim_to < 0 || p.dim_to > 100) return "dim";
     if (p.dim_after) p.dim_after = std::max(p.dim_after, 5);
   }
+  for (JsonVariant v : x["colors"].as<JsonArray>()) {
+    int32_t c = parse_color(v | "");
+    if (c < 0 || p.colors.size() >= MAX_COLORS) return "colors";
+    p.colors.push_back(c);
+  }
+  p.sliders = std::string(x["control"] | "") == "sliders";
   std::string start = x["start"] | "";
   for (JsonObject o : x["rooms"].as<JsonArray>()) {
     Room r{o["id"] | "", Name(), -1, "", false};
@@ -609,6 +795,24 @@ static bool read_limits(JsonObject o, Limits &l) {
   return true;
 }
 
+static bool read_lamp(JsonObject o, Lamp &l) {
+  l.color = o["color"] | false;
+  for (JsonVariant v : o["colors"].as<JsonArray>()) {
+    int32_t c = parse_color(v | "");
+    if (c < 0 || l.colors.size() >= MAX_COLORS) return false;
+    l.colors.push_back(c);
+  }
+  if (o["ct"].isNull()) return true;
+  l.min = o["ct"][0] | 0; l.max = o["ct"][1] | 0;
+  if (l.min < 1000 || l.max > 10000 || l.min >= l.max) return false;
+  for (JsonVariant v : o["whites"].as<JsonArray>()) {
+    int k = v | 0;
+    if (k < l.min || k > l.max || l.whites.size() >= MAX_WHITES) return false;
+    l.whites.push_back(k);
+  }
+  return true;
+}
+
 static std::string read_room(const std::string &t, Plan &p, int r) {
   if (t.size() > MAX_BYTES) return "size";
   JsonDocument doc = esphome::json::parse_json(t);
@@ -626,6 +830,7 @@ static std::string read_room(const std::string &t, Plan &p, int r) {
     e.lamp = e.type == LIGHT || (o["lamp"] | false);
     if (!read_name(o["name"], e.name) || !good_id(e.field, 16) || (!is_readonly(e.type) && !good_device(e.device))) return "element";
     if (e.type == CLIMATE && !read_limits(o, e.li)) return "climate";
+    if (e.type == LIGHT && !read_lamp(o, e.la)) return "lamp";
     if (++n > MAX_PER_ROOM || (int) p.elements.size() >= MAX_ELEMENTS) return "too many";
     p.elements.push_back(e);
   }
@@ -662,15 +867,22 @@ static void drop_raw() {
 
 static void activate(Plan &p) {
   std::string old = view.room < (int) plan.rooms.size() ? plan.rooms[view.room].id : "";
+  std::string shone = lamp.e >= 0 ? el(lamp.e).device : "";   // the page of a lamp stays open, saving a color brings a new plan
   // Keys must never point to elements of the old plan
   for (auto &s : view.slot) s.e = -1;
   for (auto &s : watch.slot) s.e = -1;
-  climate.e = -1; got_state = false;
+  climate.e = lamp.e = -1; got_state = false;
   plan = std::move(p); p = Plan(); plan_problem.clear();
   int target = plan.start;
   for (int r = 0; r < (int) plan.rooms.size(); r++) if (plan.rooms[r].id == old && r != plan.monitor) target = r;
-  bool other = lang != plan.lang; lang = plan.lang;
+  bool other = lang != plan.lang; lang = plan.lang; bool before = lamp.sliders; lamp.sliders = plan.sliders;
   open_room(target); choose_floor(-1);
+  for (int e = 0; !shone.empty() && e < (int) plan.elements.size(); e++)
+    if (el(e).room == target && is_lamp(el(e)) && el(e).device == shone) {
+      int mode = lamp.mode; open_lamp(e); lamp.sliders = before;
+      if (mode == WHITE_MODE ? el(e).la.max > 0 : el(e).la.color) lamp.mode = mode;
+      show_lamp(); break;
+    }
   watch.room = std::max(0, plan.monitor); watch.page = 0; show(watch);
   paint_plan_line(); paint_weather();
   if (other && language_changed) language_changed();
@@ -757,6 +969,7 @@ static void on_state(const std::string &id, const std::string &t) {
       z.pct = std::clamp(x[f + "_pct"] | -1, -1, 100);
     }
     z.ts = x[f + "_ts"] | (int64_t) 0;
+    if (is_lamp(e)) { z.ct = x[f + "_ct"] | -1; z.rgb = z.ct > 0 ? -1 : parse_color(x[f + "_rgb"] | ""); }
     if (e.type == CLIMATE) {
       z.mode = index_of(MODES, 5, x[f + "_mode"] | ""); std::string w = x[f + "_fan"] | "";
       for (int i = 0; i < (int) e.li.fans.size(); i++) if (e.li.fans[i] == w) z.fan = i;
@@ -859,6 +1072,7 @@ static void tick(int64_t ts, int hour, int minute, int weekday, int day, int mon
     if (p.unsent && now - p.since >= COLLECT_MS) send_collected(e);
     else if (!p.unsent && now - p.since >= PENDING_MS) { p = Pending(); paint_climate(); }
   }
+  if (lamp.until && (int32_t) (now - lamp.until) >= 0) { lamp.until = 0; paint_lamp(); }   // the lamp did not follow
   static int count = 0;
   if (debug_left > 0 && count % 60 == 0) info_due = true;
   if (info_due && !ip.empty() && mqtt_->is_connected()) {
@@ -877,6 +1091,7 @@ static void tick(int64_t ts, int hour, int minute, int weekday, int day, int mon
 // ---------- Turning pages ----------
 static void tile_changed(int k) {
   tile = k;
+  if (k != ROOM && lamp.e >= 0) { lamp.e = -1; show(view); }
   if (plan.rooms.empty()) return;
   if (k != LIST && k != ROOM && list_floor >= 0) choose_floor(-1);
 }
@@ -885,6 +1100,7 @@ static void turn(int by) {
   lv_display_trigger_activity(lv_display_get_default());
   ESP_LOGI(LOG, "Turn by %d", by);
   int k = tile;
+  if (tile == ROOM && lamp.e >= 0) { lamp.e = -1; show(view); if (by < 0) return; }   // from the lamp back to the room
   if (tile == ROOM && by < 0) k = LIST;   // back to where the room was chosen
   else do k = (k + by + N_TILES) % N_TILES; while (k == ROOM || (k == WATCH && plan.monitor < 0));
   show_tile(k);
@@ -935,6 +1151,9 @@ static void build_view(View &v, lv_obj_t *parent, const Fonts &f, bool main) {
     static const char *const SYM[] = {LV_SYMBOL_UP, LV_SYMBOL_STOP, LV_SYMBOL_DOWN};
     for (int k = 0; k < 3; k++) s.b[k] = key(s.box, k * (w - b) / 2, px(22), b, px(50), 0x333333, click, i * 4 + k, false, f.keys, SYM[k], &s.s[k]);
     s.wide = key(s.box, 0, 0, w, px(42), 0x333333, click, i * 4 + 3, true, nullptr, "", &s.wide_t);
+    s.name = key(s.box, 0, 0, w, px(32), ui::KEY, name_click, i, false, nullptr, "", &s.name_t);
+    lv_obj_align(s.name_t, LV_ALIGN_LEFT_MID, px(8), 0);
+    s.dot = box(s.name, w - px(30), px(5), px(24), px(22)); lv_obj_set_style_radius(s.dot, px(4), 0); lv_obj_set_style_bg_opa(s.dot, LV_OPA_COVER, 0);
   }
   v.foot = key(parent, margin(), height() - px(48), w, px(42), 0x1E3A5F, foot_click, main ? 0 : 1, false, f.keys, "", &v.foot_t);
 }
@@ -946,6 +1165,47 @@ static void place_guest(lv_obj_t *paper, lv_obj_t *qr, lv_obj_t *ssid, lv_obj_t 
   lv_qrcode_set_size(qr, size); lv_obj_align(qr, LV_ALIGN_TOP_MID, 0, y);
   lv_obj_align(ssid, LV_ALIGN_TOP_MID, 0, y + size); lv_obj_align(password, LV_ALIGN_TOP_MID, 0, y + size + px(21));
   lv_obj_align(until, LV_ALIGN_TOP_LEFT, px(10), px(262));
+}
+
+static void build_lamp(lv_obj_t *parent, const Fonts &f) {
+  const int w = content(), k = px(42), space = px(4), b = (w - 2 * space) / 3;
+  lamp = LampPage();
+  lamp.box = box(parent, margin(), page_top(), w, room_single()); visible(lamp.box, false);
+  for (int i = 0; i < 2; i++) lamp.tab[i] = key(lamp.box, 0, 0, w, px(34), ui::TAB, lamp_click, i, false, nullptr, "", &lamp.tab_t[i]);
+  lamp.view = key(lamp.box, w - k, 0, k, px(34), ui::KEY, lamp_click, 2, false, f.symbols, "", nullptr);
+  lamp.up = key(lamp.box, 0, px(40), b, px(42), ui::KEY, lamp_click, 3, false, f.keys, LV_SYMBOL_UP, nullptr);
+  lamp.power = key(lamp.box, (w - b) / 2, px(40), b, px(42), ui::KEY, lamp_click, 4, false, f.keys, LV_SYMBOL_POWER, nullptr);
+  lamp.down = key(lamp.box, w - b, px(40), b, px(42), ui::KEY, lamp_click, 5, false, f.keys, LV_SYMBOL_DOWN, nullptr);
+  auto colored = [](lv_obj_t *o) { lv_obj_set_style_border_color(o, lv_color_hex(ui::MARK), 0); lv_obj_set_style_border_width(o, 0, 0); return o; };
+  for (int i = 0; i < MAX_COLORS; i++) lamp.color[i] = colored(key(lamp.box, 0, 0, b, b, 0, lamp_click, 10 + i, true, nullptr, "", nullptr));
+  for (int i = 0; i < MAX_WHITES; i++) { lamp.white[i] = colored(key(lamp.box, 0, 0, w, b, 0, lamp_click, 20 + i, true, nullptr, "", &lamp.white_t[i])); set_color(lamp.white_t[i], 0x000000); }
+  for (int i = 0; i < N_SLIDERS; i++) {
+    Slider &s = lamp.s[i];
+    s.name = label(lamp.box, "", nullptr); set_color(s.name, ui::QUIET);
+    s.value = label_at(lamp.box, nullptr, LV_ALIGN_TOP_RIGHT, 0, 0);
+    s.bar = box(lamp.box, 0, 0, w, px(30)); set_bg(s.bar, ui::KEY); lv_obj_set_style_bg_opa(s.bar, LV_OPA_COVER, 0);
+    lv_obj_add_flag(s.bar, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_remove_flag(s.bar, LV_OBJ_FLAG_CLICK_FOCUSABLE); lv_obj_remove_flag(s.bar, LV_OBJ_FLAG_SCROLL_CHAIN);   // dragging must not turn the page
+    for (auto e : {LV_EVENT_PRESSED, LV_EVENT_PRESSING, LV_EVENT_RELEASED, LV_EVENT_PRESS_LOST}) lv_obj_add_event_cb(s.bar, slide, e, (void *) (intptr_t) i);
+    s.parts = i == S_HUE || i == S_TONE ? 6 : 1;
+    for (int p = 0; p < s.parts; p++) {
+      lv_obj_t *o = s.part[p] = box(s.bar, p * w / s.parts, 0, (p + 1) * w / s.parts - p * w / s.parts, lv_pct(100));
+      lv_obj_set_style_bg_opa(o, LV_OPA_COVER, 0);
+      if (i == S_BRIGHT) { set_bg(o, ui::ACTIVE); continue; }
+      lv_obj_set_style_bg_grad_dir(o, LV_GRAD_DIR_HOR, 0);
+      fill(o, i == S_HUE ? from_hue(p * 60, 100) : 0xFFFFFF); if (i == S_HUE) lv_obj_set_style_bg_grad_color(o, lv_color_hex(from_hue((p + 1) * 60 % 360, 100)), 0);
+    }
+    s.mark = box(s.bar, 0, 0, px(8), lv_pct(100));   // white with a dark line around it, visible on every color
+    lv_obj_set_style_border_width(s.mark, px(2), 0); lv_obj_set_style_border_color(s.mark, lv_color_hex(ui::MARK), 0);
+    lv_obj_set_style_outline_width(s.mark, 1, 0); lv_obj_set_style_outline_color(s.mark, lv_color_black(), 0);
+  }
+  lamp.ask = box(lamp.box, 0, px(40), w, room_single() - px(40)); lv_obj_set_style_bg_color(lamp.ask, lv_color_black(), 0); lv_obj_set_style_bg_opa(lamp.ask, LV_OPA_COVER, 0);
+  lv_obj_add_flag(lamp.ask, LV_OBJ_FLAG_CLICKABLE);
+  label_at(lamp.ask, nullptr, LV_ALIGN_TOP_MID, 0, px(8));
+  lamp.ask_dot = box(lamp.ask, 0, px(36), w, px(60)); lv_obj_set_style_bg_opa(lamp.ask_dot, LV_OPA_COVER, 0);
+  key(lamp.ask, 0, px(108), (w - space) / 2, px(46), ui::TAB, lamp_click, 6, false, nullptr, "", nullptr);
+  key(lamp.ask, (w + space) / 2, px(108), (w - space) / 2, px(46), ui::KEY, lamp_click, 7, false, nullptr, "", nullptr);
+  visible(lamp.ask, false);
 }
 
 static void build(lv_obj_t *tiles, lv_obj_t *t_home, lv_obj_t *t_room, lv_obj_t *t_list, lv_obj_t *t_watch, lv_obj_t *t_status, const Fonts &f,
@@ -964,6 +1224,8 @@ static void build(lv_obj_t *tiles, lv_obj_t *t_home, lv_obj_t *t_room, lv_obj_t 
   climate.target = label_at(climate.box, f.title, LV_ALIGN_TOP_MID, 0, px(85));
   climate.mode = key(climate.box, 0, px(124), w, px(38), 0x333333, climate_click, 3, false, nullptr, "", &climate.mode_t);
   climate.fan = key(climate.box, 0, px(168), w, px(38), 0x333333, climate_click, 4, false, nullptr, "", &climate.fan_t);
+
+  build_lamp(t_room, f);
 
   list_title = label_at(t_list, f.title, LV_ALIGN_TOP_MID, 0, px(14));
   for (int i = 0; i < n_list(); i++)

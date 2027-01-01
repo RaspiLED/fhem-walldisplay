@@ -49,10 +49,15 @@ Nothing has to be retained. Order after `hello` = `all`: overview, all rooms of 
 | `floors` | may be empty or missing since firmware 0.10.0, then the rooms are shown in one list and need no `floor` |
 | `floor` | floor of the room. A floor with only one room opens it directly |
 | `dim` | optional, `{"after":60,"to":10}`: seconds without a touch, then percent of the backlight, 0 = off. `after` 0 or missing: always bright. Since firmware 0.10.0, older ones ignore it |
+| `colors` | in the overview, optional: up to 9 colors `RRGGBB` for the color keys of all lamps. Since firmware 0.13.0, older ones ignore it and all other fields of colors |
+| `control` | in the overview, optional: `sliders` opens the page of a lamp with sliders instead of keys. The key at the top right changes between them |
 | `type` | see below |
 | `field` | field name in the state, characters like `id`, at most 16 |
 | `device` | name in the command, `A-Z a-z 0-9 _ . -`, at most 40 characters. Not needed for read-only types |
 | `min`, `max`, `step`, `modes`, `fans` | only `climate`: limits of the device, e.g. `"min":18,"max":30,"step":0.5,"modes":["auto","cool","heat","dry","fan"],"fans":["auto","1","2","3","4"]`. These are also the values used when a field is missing. The display offers only what is listed, unknown modes are left out |
+| `color` | only `light`, optional: `true` if the lamp can show colors |
+| `colors` | only `light` with `color`, optional: color keys of its own instead of those in the overview |
+| `ct`, `whites` | only `light`, optional: range of the white in kelvin, e.g. `"ct":[2200,6500]`, and up to 4 keys inside it, e.g. `"whites":[2200,2800,3900,6500]` |
 | `lamp` | only `switch` and `guarded_switch`, optional: `true` counts it as a light on the home page, otherwise it is counted as a device. Since firmware 0.8.0, older ones ignore it |
 | `max_age` | read-only types: seconds after which a value is shown in grey. Optional, 0 or missing: never |
 
@@ -64,7 +69,7 @@ In every state `<field>` is the state itself, further values have a suffix.
 
 | `type` | State | Commands |
 |---|---|---|
-| `light` | `"<f>":"on\|off\|offline"`, `"<f>_pct":0..100` | `"set":"on\|off"` or `"pct":1..100` |
+| `light` | `"<f>":"on\|off\|offline"`, `"<f>_pct":0..100`, lamps with white or colors also `"<f>_ct":2800` or `"<f>_rgb":"FF7000"` | `"set":"on\|off"`, `"pct":1..100`, `"ct":2800`, `"rgb":"FF7000"` or `"save"`, see below |
 | `switch` | `"<f>":"on\|off\|offline"` | `"set":"on\|off"` |
 | `guarded_switch` | like `switch` | like `switch`. A tap only switches on, off needs a long press |
 | `shutter` | `"<f>":"open\|closed\|opening\|closing\|stopped\|offline"`, `"<f>_pct":0..100` (100 = open) | `"set":"open\|stop\|close"` |
@@ -76,7 +81,8 @@ In every state `<field>` is the state itself, further values have a suffix.
 
 - `_ts` is the Unix time in seconds of the last report from the device. With `max_age` it decides about grey.
 - Unknown: empty text, `null`, a missing field, or `-1` for `_pct`. Numbers are JSON numbers with a point, never text.
-- A state always contains all fields of the room.
+- A lamp sends either `_ct` or `_rgb`, whichever it shows now. Both missing: unknown. `_rgb` is always the color at full brightness, the brightness is in `_pct`.
+- A state always contains all fields of the room, except `_ct` and `_rgb`.
 - Read-only types belong to `monitor`, the other types to rooms.
 
 Example `<p>/state/bedroom`
@@ -100,8 +106,10 @@ Example `<p>/state/monitor`
 ```json
 [{"device":"Study_Light","pct":80},{"device":"Study_Shutter","set":"open"},{"device":"Bedroom_Climate","set":"on","mode":"heat","target":21.5}]
 ```
-- Each entry has `device` (name from the plan). `light` takes exactly one of `set` or `pct`, `climate` one or more of `set`, `mode`, `target`, `fan`, all others exactly `set`. No further fields, each device at most once.
+- Each entry has `device` (name from the plan). `light` takes exactly one of `set`, `pct`, `ct` or `rgb`, `climate` one or more of `set`, `mode`, `target`, `fan`, all others exactly `set`. No further fields, each device at most once.
 - `pct` is an integer from 1 to 100 and also switches the light on. `target` is a number between `min` and `max` in steps of `step`. `fan` is always text.
+- `ct` is an integer inside the range of the lamp, `rgb` six digits `0-9 A-F`. Both keep the brightness.
+- `{"device":"Sofa","save":2,"rgb":"99FFFF"}` switches nothing. It asks the home to put this color on the third color key (counted from 0), with `ct` instead of `rgb` on a white key. The home then sends a new plan.
 - `mode`, `target` and `fan` do not switch the climate device on.
 - At most 20 entries and 2048 bytes.
 - If one entry is invalid, the home rejects the whole message and switches nothing. This is only logged at home, the display gets no answer.
@@ -116,6 +124,7 @@ Example `<p>/state/monitor`
 - **Unknown `type`:** only this element is left out. Unknown extra fields are ignored.
 - **Other `v`, invalid or too large values:** the whole plan is rejected, the old one stays. The status page shows the reason.
 - **Lights, switches and climate** send nothing while the state is unknown or offline. The display changes only with the next state.
+- **Lamps with white or colors:** a tap on the name opens a page of their own. A slider sends one command, when the finger lifts, and keeps its place for 3 seconds until the state follows. A long press on a color or white key asks whether the color shown now should be saved there.
 - **Climate** shows "…" for a changed value until the state reports it, at most 30 seconds. Quick taps on the target temperature are collected and sent once.
 - **Home alive:** if no `alive` arrives for 150 seconds, the status page shows the home as not responding. This is separate from the MQTT connection.
 

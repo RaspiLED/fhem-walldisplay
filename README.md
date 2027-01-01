@@ -32,7 +32,8 @@ Next step: [install the firmware](docs/en/guide.md#3-install-the-firmware). The 
 - Without guest Wi-Fi the home page shows the house at a glance: lights on, shutters open, garage door closed
 - Supported boards from 1.47 to 3.5 inch, the pages adapt to the size of the display
 - Also for the ESP8266, in a [slim version](#esp8266) with pages of its own
-- Rooms, with or without floors, with lights (dimmable), switches, shutters and air conditioners
+- Rooms, with or without floors, with lights (on/off, dimmable, white tone, colors), switches, shutters and air conditioners
+- Lamps with white tone or colors have a page with keys for fixed colors and sliders for every color. The colors come from FHEM, a long press saves a new one, see the [guide](docs/en/guide.md#colored-lamps)
 - Switches that must not go off by accident, for example a 3D printer: off only with a long press
 - A read-only page for doors, gates, motion and power
 - Darkens or switches its light off after a while if you like, the first touch only wakes it
@@ -69,7 +70,7 @@ Another board needs one more file in [`firmware/boards`](firmware/boards), see t
 
 The ESP8266 has too little memory for the normal interface. So the slim version draws simpler pages of its own, but speaks to the same FHEM module: attributes, rooms and `set Panel ota` are the same.
 
-- **Included:** the house at a glance with clock and weather, rooms and floors, lights, switches, shutters, climate, read-only page, status, updates over Wi-Fi
+- **Included:** the house at a glance with clock and weather, rooms and floors, lights with white tone and colors, switches, shutters, climate, read-only page, status, updates over Wi-Fi
 - **Not included:** guest Wi-Fi with QR code, setup with a phone (only over USB), swiping, self test
 
 Files and wiring are on the pages of the boards: [D1 mini with LOLIN TFT-2.4](hardware/lolin-tft-2.4-d1-mini.md) and [AZ-Touch with a D1 mini](hardware/az-touch-d1-mini.md).

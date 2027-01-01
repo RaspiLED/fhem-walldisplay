@@ -11,7 +11,7 @@ esphome:
   libraries: ["WiFi", "knolleary/PubSubClient@2.8"]
   platformio_options:
     lib_compat_mode: soft   # PubSubClient does not name this chip, but works with it
-  includes: [parts/texts.h, parts/guest.h, parts/pico_mqtt.h, parts/rooms.h, parts/self_test.h, parts/remote_test.h, parts/settings.h, parts/pico_portal.h]
+  includes: [parts/texts.h, parts/lamp.h, parts/guest.h, parts/pico_mqtt.h, parts/rooms.h, parts/self_test.h, parts/remote_test.h, parts/settings.h, parts/pico_portal.h]
   on_boot:
     - priority: 600
       then:

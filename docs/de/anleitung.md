@@ -171,6 +171,8 @@ Im Eingabefeld von FHEMWEB statt `\` einfach neue Zeilen verwenden. `get Panel c
 | `rooms` mit Etagen | `<id> <id der Etage> <Name>` | `kueche eg Küche` |
 | `floors`, freiwillig | `<id> <Name>` | `eg Erdgeschoss` |
 | `dim`, freiwillig | `<Sekunden> [<Prozent>]` | `60 10` |
+| `colors`, freiwillig | bis zu 9 Farben und 4 Weißtöne | `FF0000 FF7000 2700K` |
+| `lampControl`, freiwillig | `keys` oder `sliders` | `sliders` |
 
 | Attribut am Gerät | Aufbau | Beispiel |
 |---|---|---|
@@ -221,6 +223,31 @@ attr Panel neverControl MyGate|MyDoorOpener
 Wetter und Außentemperatur sind freiwillig: `weatherDevice` (DWD_OpenData) und `outdoorTemp`. Alle Attribute und Readings erklärt `help WallDisplay de`.
 
 Grenzen: 10 Etagen, 24 Räume, 16 Elemente je Raum, 128 insgesamt.
+
+### Farbige Lampen
+
+Lampen, die ihren Weißton oder ihre Farbe ändern können, bekommen eine eigene Seite. Sie öffnet sich mit einem Tipp auf den Namen der Lampe im Raum. Oben wählt man **Weiß** oder **Farbe**, die Taste daneben wechselt zwischen **Tasten** für feste Farben und **Schiebern** für jede beliebige Farbe. Ein Schieber schaltet beim Loslassen.
+
+![Seite einer Lampe mit Tasten und Schiebern](../images/lamp-de.png)
+
+Was eine Lampe von Hue oder Zigbee2MQTT kann, wird erkannt. WLED, Nanoleaf und Tasmota haben bisher nur Helligkeit. Ein `dummy` oder ein anderes Gerät braucht im `setList` Befehle wie `ct:colorpicker,CT,154,1,500` und `rgb:colorpicker,RGB`. `get Panel check` zeigt das Ergebnis, zum Beispiel „white 2200-6500 K, color“.
+
+Die Farben der Tasten kommen aus FHEM und gelten für alle Lampen, bis zu 9 Farben als `RRGGBB` und bis zu 4 Weißtöne in Kelvin:
+```
+attr Panel colors FF0000 FF7000 FFD800 00C800 0028FF 2700K 4000K
+attr Panel lampControl sliders
+```
+Mit `lampControl sliders` beginnt die Seite mit Schiebern. Ohne `colors` gibt es neun gängige Farben, und die Weißtöne verteilen sich auf den Bereich der Lampe.
+
+**Farbe am Display speichern:** Die Farbe mit den Schiebern einstellen, zurück zu den Tasten, eine Taste lange drücken und „Hier speichern?“ mit Ja beantworten. FHEM ändert das Attribut `colors`, auch bei anderen Displays mit derselben Liste. Damit es einen Neustart von FHEM übersteht, „Save config“ anklicken.
+
+| Wunsch | Attribut |
+|---|---|
+| Eigene Farben für eine Lampe | `attr Sofa displayOptions colors=FF0000,00FF00,2700K` |
+| Anderer Bereich für den Weißton | `attr Sofa displayOptions white=2700-5000` |
+| Farbe oder Weißton ausblenden | `attr Sofa displayOptions color=0 white=0` |
+
+Braucht Firmware 0.13.0 und Modul 1.5.0. Das Display am ESP8266 hat nur 256 Farben, deshalb sehen die Schieber dort streifig aus. Die Lampe bekommt trotzdem die genaue Farbe.
 
 ### Haus auf einen Blick
 

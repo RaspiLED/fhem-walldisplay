@@ -15,16 +15,17 @@
 #include "esphome/core/hal.h"
 #include "esphome/core/log.h"
 #include "texts.h"
+#include "lamp.h"
 
 namespace lite {
-using namespace rooms;   // only the texts
+using namespace rooms;   // only the texts and colors
 using esphome::Color;
 using esphome::display::BaseFont;
 using esphome::display::Display;
 using esphome::display::TextAlign;
 
 static const char *const LOG = "lite";
-static const char *const FIRMWARE = "0.12.0";   // the same as in rooms.h
+static const char *const FIRMWARE = "0.13.0";   // the same as in rooms.h
 static const char *board = "";
 static const int VERSION = 3, MAX_FLOORS = 10, MAX_ROOMS = 24, MAX_PER_ROOM = 16, MAX_ELEMENTS = 128, MAX_BYTES = 2048, MIN_BLOCK = 2500;
 static const uint32_t PENDING_MS = 30000, COLLECT_MS = 1200, ALIVE_MS = 150000, HOLD_MS = 600;
@@ -52,6 +53,7 @@ struct Pool {
 struct Element {
   Ref name, field, device;
   uint8_t room, type; int8_t climate = -1; bool lamp = false;
+  int8_t colored = -1;   // place in plan.lamps
   int8_t on = -1;        // -1 unknown, 0 off/closed, 1 on/open, 2 offline, 3 moving
   int8_t pct = -1;
   char move = '?';       // shutters: 'X' offline, 'o' opening, 'c' closing, '-' standing
@@ -66,11 +68,16 @@ struct Climate {   // temperatures in tenths. want_: chosen here but not confirm
   void forget() { want_target = want_on = want_mode = want_fan = -1; unsent = false; }
   bool wanted() const { return want_target >= 0 || want_on >= 0 || want_mode >= 0 || want_fan >= 0; }
 };
+struct Lamp {   // can do white (max > 0), colors or both. Without colors of its own it uses those of the plan
+  int16_t min = 0, max = 0, ct = -1; bool color = false; int32_t rgb = -1;   // ct and rgb: what shines now, -1 unknown
+  std::vector<uint16_t> whites; std::vector<uint32_t> colors;
+};
 struct Floor { Ref id, name; };
 struct Room { Ref id, name; int8_t floor; bool here; };
 struct Plan {
   std::string rev; Pool pool; int8_t monitor = -1; int dim_after = 0, dim_to = 0; bool complete = false;
   std::vector<Floor> floors; std::vector<Room> rooms; std::deque<Element> elements; std::vector<Climate> climates;
+  std::vector<Lamp> lamps; std::vector<uint32_t> colors; bool sliders = false;
 };
 static Plan plan;
 static const char *str(Ref r) { return plan.pool.get(r); }
@@ -113,13 +120,19 @@ static void send_collected(const Element &x) {
 
 // ---------- What is on the screen ----------
 enum Tab { HOME, ROOMS, WATCH, STATUS };
-enum Action : uint8_t { A_NONE, A_TAB, A_FLOOR, A_ROOM, A_BACK, A_PAGE, A_UP, A_MIDDLE, A_DOWN, A_WIDE, A_MINUS, A_PLUS, A_MODE, A_FAN, A_POWER };
+enum Action : uint8_t { A_NONE, A_TAB, A_FLOOR, A_ROOM, A_BACK, A_PAGE, A_LAMP, A_LAMP_MODE, A_VIEW, A_NO, A_UP, A_MIDDLE, A_DOWN, A_WIDE, A_MINUS, A_PLUS, A_MODE, A_FAN, A_POWER, A_COLOR, A_WHITE, A_YES, A_SLIDE };
 static int tab = HOME, floor_ = -1, room = -1, page_nr = 0;   // floor_ -1: list of floors, room -1: list of rooms
+// Page of a lamp with colors. e: the element, sliding: the slider under the finger
+enum { S_BRIGHT, S_HUE, S_SAT, S_TONE };
+struct LampPage { int e = -1, mode = COLOR_MODE, hue = 30, sat = 100, kelvin = 2700, bright = 50, sliding = -1, slot = -1; bool sliders = false; uint32_t until = 0; std::string save, again; };
+static LampPage shown;
+static uint32_t lamp_color(const Lamp &l) { return l.ct > 0 ? of_white(l.ct) : l.rgb >= 0 ? (uint32_t) l.rgb : ui::NO_COLOR; }
+static const std::vector<uint32_t> &lamp_colors(const Lamp &l) { return l.colors.empty() ? plan.colors : l.colors; }
 struct Fonts { BaseFont *text, *title, *clock, *big, *weather, *symbols, *keys; };
 static Fonts fonts;
 
 static const uint32_t WHITE = 0xFFFFFF, GREY = 0x909090, DARK = 0x383838, GREEN = 0x1B7F3A, AMBER = 0xFFC04D, BLUE = 0x1E3A5F, RED = 0xFF7060, LIGHT_GREEN = 0x5BD37A;
-static const int NAV = 280, TOP = 40, ROW = 60;   // key bar at the bottom, first line below the title, height of an element
+static const int NAV = 280, TOP = 40, ROW = 60, LAMP_ROW = 80;   // key bar at the bottom, first line below the title, height of an element
 
 struct Finger { int x, y; };
 // it: draw. finger: find the key below it
@@ -259,7 +272,7 @@ static void page_room(Pass &p, int r, bool back) {
   for (int e = 0; e < (int) plan.elements.size(); e++) {
     const Element &x = plan.elements[e];
     if (x.room != r) continue;
-    int h = x.type == CLIMATE ? NAV - TOP : is_readonly(x.type) ? 34 : ROW;
+    int h = x.type == CLIMATE ? NAV - TOP : is_readonly(x.type) ? 34 : x.colored >= 0 ? LAMP_ROW : ROW;
     if (used && y + h > NAV) { nr++; y = TOP; }
     used++;
     int top = y; y += h;
@@ -275,12 +288,89 @@ static void page_room(Pass &p, int r, bool back) {
     bool on = !is_shutter(x.type) && x.on == 1;
     std::string t = p.fit(str(x.name), ": " + state_text(x), W - 20);
     if (x.type == SWITCH || x.type == GUARDED) { p.key(8, top + 6, W - 16, 48, on ? GREEN : DARK, fonts.text, t, A_WIDE, e); continue; }
-    p.text(8, top, fonts.text, WHITE, t);
+    if (x.colored >= 0) {   // the name is a key, it opens the page of the lamp
+      p.key(8, top, W - 16, 32, DARK, fonts.text, "", A_LAMP, e);
+      p.text(16, top + 16, fonts.text, WHITE, p.fit(str(x.name), ": " + state_text(x), W - 64), TextAlign::CENTER_LEFT);
+      if (p.it) p.it->filled_rectangle(W - 38, top + 5, 24, 22, Color(lamp_color(plan.lamps[x.colored])));
+      top += 16;
+    } else p.text(8, top, fonts.text, WHITE, t);
     p.key(8, top + 20, 70, 36, DARK, fonts.keys, "\uE316", A_UP, e);
     p.key(85, top + 20, 70, 36, on ? AMBER : DARK, fonts.keys, is_shutter(x.type) ? "\uE047" : "\uE8AC", A_MIDDLE, e, on ? 0 : WHITE);
     p.key(162, top + 20, 70, 36, DARK, fonts.keys, "\uE313", A_DOWN, e);
   }
   title(p, r == plan.monitor ? text(T_MONITOR) : str(plan.rooms[r].name), back, nr + 1);
+}
+
+// A slider keeps the place where the finger left it until the lamp follows
+static void follow_lamp() {
+  if (shown.e < 0 || shown.sliding >= 0 || shown.until) return;
+  const Element &x = plan.elements[shown.e]; const Lamp &l = plan.lamps[x.colored];
+  if (x.pct >= 0) shown.bright = x.pct;
+  if (l.ct > 0 && l.max) shown.kelvin = std::clamp(l.ct, l.min, l.max);
+  if (l.rgb >= 0) to_hue(l.rgb, shown.hue, shown.sat);
+}
+static void page_lamp(Pass &p) {
+  const int e = shown.e, X = 8, WIDE = W - 16, SPACE = 4, KEY_W = (WIDE - 2 * SPACE) / 3, AREA = TOP + 76, LEFT = NAV - 2 - AREA;
+  const Element &x = plan.elements[e]; const Lamp &l = plan.lamps[x.colored];
+  bool color = shown.mode == COLOR_MODE, on = x.on == 1;
+  title(p, p.fit(str(x.name), ": " + state_text(x), W - 100), true, 1);
+  if (shown.slot >= 0) {
+    p.text(W / 2, TOP + 16, fonts.text, ui::TEXT, text(T_SAVE_HERE), TextAlign::TOP_CENTER);
+    if (p.it) p.it->filled_rectangle(X, TOP + 50, WIDE, 70, Color(lamp_color(l)));
+    p.key(X, TOP + 134, (WIDE - SPACE) / 2, 48, ui::TAB, fonts.text, text(T_YES), A_YES, 0);
+    p.key(X + (WIDE + SPACE) / 2, TOP + 134, (WIDE - SPACE) / 2, 48, ui::KEY, fonts.text, text(T_NO), A_NO, 0);
+    return;
+  }
+  const int tabs = WIDE - 46 - SPACE, each = l.color && l.max ? (tabs - SPACE) / 2 : tabs;
+  int at = X;
+  for (int m : {WHITE_MODE, COLOR_MODE}) if (m == WHITE_MODE ? l.max > 0 : l.color) {
+    p.key(at, TOP, each, 32, m == shown.mode ? ui::TAB : ui::TAB_OTHER, fonts.text, text(m == WHITE_MODE ? T_WHITE : T_COLOR), A_LAMP_MODE, m, m == shown.mode ? ui::TEXT : ui::QUIET);
+    at += each + SPACE;
+  }
+  p.key(W - 8 - 46, TOP, 46, 32, ui::KEY, fonts.symbols, shown.sliders ? "\uE5C3" : "\uE429", A_VIEW, 0);
+  p.key(shown.sliders ? X : X + KEY_W + SPACE, TOP + 36, shown.sliders ? WIDE : KEY_W, 36, on ? ui::ACTIVE : ui::KEY, fonts.keys, "\uE8AC", A_MIDDLE, e, on ? ui::ON_ACTIVE : ui::TEXT);
+  if (!shown.sliders) {
+    p.key(X, TOP + 36, KEY_W, 36, ui::KEY, fonts.keys, "\uE316", A_UP, e);
+    p.key(X + 2 * (KEY_W + SPACE), TOP + 36, KEY_W, 36, ui::KEY, fonts.keys, "\uE313", A_DOWN, e);
+    bool marked = false;
+    auto frame = [&](bool yes, int x, int y, int w, int h) {   // around the color that shines
+      if (yes && !marked && p.it) for (int i = 0; i < 3; i++) p.it->rectangle(x + i, y + i, w - 2 * i, h - 2 * i, Color(ui::MARK));
+      marked = marked || yes;
+    };
+    if (color) {
+      auto &c = lamp_colors(l); int rows = (c.size() + 2) / 3, h = rows ? std::min((LEFT - (rows - 1) * SPACE) / rows, 70) : 0;
+      for (int i = 0; i < (int) c.size(); i++) {
+        int kx = X + i % 3 * (KEY_W + SPACE), ky = AREA + i / 3 * (h + SPACE);
+        p.key(kx, ky, KEY_W, h, c[i], fonts.text, "", A_COLOR, i); frame(l.rgb >= 0 && same_color(l.rgb, c[i]), kx, ky, KEY_W, h);
+      }
+    } else {
+      int n = l.whites.size(), h = n ? std::min((LEFT - (n - 1) * SPACE) / n, 50) : 0;
+      for (int i = 0; i < n; i++) {
+        int ky = AREA + i * (h + SPACE);
+        p.key(X, ky, WIDE, h, of_white(l.whites[i]), fonts.text, std::to_string(l.whites[i]) + " K", A_WHITE, i, 0); frame(same_white(l.ct, l.whites[i]), X, ky, WIDE, h);
+      }
+    }
+    return;
+  }
+  int y = AREA;
+  auto slider = [&](int nr, Text name, const std::string &value, float place) {
+    const int top = y + 20, h = 30, STEP = 4;
+    y += LEFT / 3;
+    if (Pass::inside(p.finger, X - 8, top - 4, WIDE + 16, h + 8)) { p.action = A_SLIDE; p.arg = nr; }
+    if (!p.it) return;
+    p.text(X, top - 20, fonts.text, ui::QUIET, text(name)); p.text(X + WIDE, top - 20, fonts.text, ui::TEXT, value, TextAlign::TOP_RIGHT);
+    int knob = lroundf(place * (WIDE - 8));
+    if (nr == S_BRIGHT) { p.it->filled_rectangle(X, top, WIDE, h, Color(ui::KEY)); p.it->filled_rectangle(X, top, knob + 4, h, Color(ui::ACTIVE)); }
+    else for (int i = 0; i < WIDE; i += STEP) {
+      float f = (float) i / (WIDE - STEP);
+      p.it->filled_rectangle(X + i, top, STEP, h, Color(nr == S_HUE ? from_hue(lroundf(f * 359), 100) : nr == S_SAT ? from_hue(shown.hue, lroundf(f * 100)) : of_white(white_at(f, l.min, l.max))));
+    }
+    p.it->rectangle(X + knob - 1, top - 1, 10, h + 2, Color(0)); p.it->rectangle(X + knob, top, 8, h, Color(ui::MARK)); p.it->rectangle(X + knob + 1, top + 1, 6, h - 2, Color(ui::MARK));
+  };
+  slider(S_BRIGHT, T_BRIGHTNESS, percent(shown.bright), shown.bright / 100.0f);
+  if (!color) { slider(S_TONE, T_TONE, std::to_string(shown.kelvin) + " K", white_place(shown.kelvin, l.min, l.max)); return; }
+  slider(S_HUE, T_HUE, std::to_string(shown.hue) + "°", shown.hue / 359.0f);
+  slider(S_SAT, T_SATURATION, percent(shown.sat), shown.sat / 100.0f);
 }
 
 static void page_status(Pass &p) {
@@ -301,6 +391,7 @@ static void page(Pass &p) {
   if (tab == HOME) page_home(p);
   else if (tab == STATUS) page_status(p);
   else if (tab == WATCH && plan.complete && plan.monitor >= 0) page_room(p, plan.monitor, false);
+  else if (tab == ROOMS && plan.complete && shown.e >= 0) page_lamp(p);
   else if (tab == ROOMS && plan.complete && room >= 0) page_room(p, room, true);
   else page_list(p);
   static const char *const ICON[] = {"\uE88A", "\uE241", "\uE8F4", "\uE88E"};   // home, list, eye, info
@@ -313,11 +404,49 @@ static void page(Pass &p) {
 static Finger down_at; static bool down = false, held = false;
 static uint32_t down_since = 0, last_touch = 0; static bool dimmed = false, only_wakes = false;
 
+static bool lamp_ready() { return shown.e >= 0 && (plan.elements[shown.e].on == 0 || plan.elements[shown.e].on == 1); }   // unknown or offline: switch nothing
+static void open_lamp(int e) {
+  const Lamp &l = plan.lamps[plan.elements[e].colored];
+  shown.e = e; shown.sliding = shown.slot = -1; shown.until = 0;
+  shown.mode = !l.color || (l.max && l.ct > 0) ? WHITE_MODE : COLOR_MODE;
+  follow_lamp();
+}
+static void slide(int x) {   // the finger moves, nothing is sent yet
+  const Lamp &l = plan.lamps[plan.elements[shown.e].colored];
+  float f = std::clamp((x - 12) / (float) (W - 24), 0.0f, 1.0f);
+  if (shown.sliding == S_BRIGHT) shown.bright = std::max(1, (int) lroundf(f * 100));
+  if (shown.sliding == S_HUE) shown.hue = lroundf(f * 359);
+  if (shown.sliding == S_SAT) shown.sat = lroundf(f * 100);
+  if (shown.sliding == S_TONE) shown.kelvin = white_at(f, l.min, l.max);
+}
+static void slid() {
+  const Element &x = plan.elements[shown.e]; int s = shown.sliding;
+  shown.sliding = -1; shown.until = (esphome::millis() + SETTLE_MS) | 1;
+  if (s == S_BRIGHT) send_pct(x, shown.bright);
+  else send(x, s == S_TONE ? white_command(shown.kelvin) : color_command(from_hue(shown.hue, shown.sat)));
+}
+static void act_lamp(Action a, int i, bool hold) {
+  if (!lamp_ready()) return;
+  const Element &x = plan.elements[shown.e]; const Lamp &l = plan.lamps[x.colored]; bool white = a == A_WHITE;
+  if (a == A_YES) { if (!hold) { if (shown.slot >= 0) send(x, shown.save); shown.slot = -1; } return; }
+  if (a == A_SLIDE || i >= (int) (white ? l.whites.size() : lamp_colors(l).size())) return;
+  uint32_t c = white ? 0 : lamp_colors(l)[i];
+  if (!hold) { shown.until = 0; send(x, white ? white_command(l.whites[i]) : color_command(c)); return; }
+  // Long press: put what shines now on this key
+  if (white ? l.ct <= 0 || l.ct == l.whites[i] : l.rgb < 0 || (uint32_t) l.rgb == c) return;
+  shown.slot = i;
+  shown.save = "\"save\":" + std::to_string(i) + "," + (white ? white_command(std::clamp(l.ct, l.min, l.max)) : color_command(l.rgb));
+}
+
 static void act(Action a, int n, bool hold) {
   if (a == A_NONE) return;
   if (a < A_UP) {
     if (hold) return;
-    if (a == A_TAB) { tab = n; floor_ = room = -1; page_nr = 0; }
+    if (a == A_TAB) { tab = n; floor_ = room = shown.e = -1; page_nr = 0; }
+    if (a == A_LAMP) open_lamp(n);
+    if (a == A_LAMP_MODE) shown.mode = n;
+    if (a == A_VIEW) shown.sliders = !shown.sliders;
+    if (a == A_NO) shown.slot = -1;
     if (a == A_FLOOR) {   // a floor with one room opens it directly
       int hit = -1, count = 0;
       for (int r = 0; r < (int) plan.rooms.size(); r++) if (plan.rooms[r].floor == n) { hit = r; count++; }
@@ -325,10 +454,12 @@ static void act(Action a, int n, bool hold) {
       if (count == 1) room = hit; else floor_ = n;
     }
     if (a == A_ROOM) { room = n; page_nr = 0; }
-    if (a == A_BACK) { page_nr = 0; if (room >= 0) room = -1; else floor_ = -1; }
+    if (a == A_BACK && shown.e >= 0) { if (shown.slot >= 0) shown.slot = -1; else shown.e = -1; }
+    else if (a == A_BACK) { page_nr = 0; if (room >= 0) room = -1; else floor_ = -1; }
     if (a == A_PAGE) page_nr = (page_nr + 1) % n;
     return;
   }
+  if (a >= A_COLOR) { act_lamp(a, n, hold); return; }
   if (n >= (int) plan.elements.size()) return;
   Element &x = plan.elements[n];
   if (is_readonly(x.type)) return;
@@ -370,15 +501,24 @@ static void press(bool hold) {
 }
 static void touched(int x, int y) {
   last_touch = esphome::millis();
-  if (down) return;
+  if (down) {
+    static uint32_t drawn = 0;
+    if (shown.sliding >= 0) { slide(x); if (last_touch - drawn >= 120) { drawn = last_touch; dirty = true; } }
+    return;
+  }
   down = true; held = false; down_at = {x, y}; down_since = last_touch;
   only_wakes = dimmed;   // the first touch on a dark display switches nothing
   if (dimmed) { dimmed = false; backlight(-1); }
-  else dirty = true;
+  else {
+    dirty = true;
+    Pass p{nullptr, &down_at}; page(p);
+    if (p.action == A_SLIDE && lamp_ready()) { shown.sliding = p.arg; slide(x); }
+  }
 }
 static void released() {
   if (!down) return;
   down = false;
+  if (shown.sliding >= 0) { slid(); dirty = true; return; }
   if (!held && !only_wakes) press(false);
   dirty = true;
 }
@@ -398,7 +538,7 @@ static bool read_name(JsonVariant v, std::string &n) {   // only the language of
 }
 static void drop_plan(const std::string &why) {
   if (!why.empty()) ESP_LOGW(LOG, "Plan rejected: %s", why.c_str());
-  plan = Plan(); problem = why; incoming_since = 0; got_state = false; floor_ = room = -1; page_nr = 0; dirty = true;
+  plan = Plan(); problem = why; incoming_since = 0; got_state = false; floor_ = room = shown.e = shown.sliding = shown.slot = -1; page_nr = 0; dirty = true;
 }
 
 // There is only room for one plan, so a new one replaces the old one at once
@@ -410,6 +550,8 @@ static std::string read_overview(const std::string &t) {
   if (rev.empty() || rev.size() > 16) return "rev";
   if (l != "de" && l != "en") return "lang";
   if (plan.complete && rev == plan.rev) return "";
+  shown.again = shown.e >= 0 ? str(plan.elements[shown.e].device) : "";   // saving a color brings a new plan, then the page of the lamp opens again
+  int mode = shown.mode; bool sliders = shown.sliders;
   drop_plan(""); plan.rev = rev; lang = l == "de" ? DE : EN;
   JsonArray floors = x["floors"].as<JsonArray>(), list = x["rooms"].as<JsonArray>();
   if (floors.size() > MAX_FLOORS || list.size() > MAX_ROOMS) return "too many";
@@ -419,6 +561,12 @@ static std::string read_overview(const std::string &t) {
     if (!good(id, 12, "_", false) || !read_name(o["name"], n)) return "floor";
     Ref a = keep(id); plan.floors.push_back({a, keep(n)});
   }
+  for (JsonVariant v : x["colors"].as<JsonArray>()) {
+    int32_t c = parse_color(v | "");
+    if (c < 0 || plan.colors.size() >= MAX_COLORS) return "colors";
+    plan.colors.push_back(c);
+  }
+  shown.sliders = shown.again.empty() ? std::string(x["control"] | "") == "sliders" : sliders; shown.mode = mode;
   JsonObject d = x["dim"].as<JsonObject>();
   if (!d.isNull()) {
     plan.dim_after = d["after"] | 0; plan.dim_to = d["to"] | 0;
@@ -438,6 +586,25 @@ static std::string read_overview(const std::string &t) {
   return "";
 }
 
+static bool read_lamp(JsonObject o, Lamp &l) {
+  l.color = o["color"] | false;
+  for (JsonVariant v : o["colors"].as<JsonArray>()) {
+    int32_t c = parse_color(v | "");
+    if (c < 0 || l.colors.size() >= MAX_COLORS) return false;
+    l.colors.push_back(c);
+  }
+  if (o["ct"].isNull()) return true;
+  int min = o["ct"][0] | 0, max = o["ct"][1] | 0;
+  if (min < 1000 || max > 10000 || min >= max) return false;
+  l.min = min; l.max = max;
+  for (JsonVariant v : o["whites"].as<JsonArray>()) {
+    int k = v | 0;
+    if (k < min || k > max || l.whites.size() >= MAX_WHITES) return false;
+    l.whites.push_back(k);
+  }
+  return true;
+}
+
 static std::string read_room(int r, const std::string &t) {
   JsonDocument doc = esphome::json::parse_json(t); JsonObject x = doc.as<JsonObject>();
   if (x.isNull()) return "JSON";
@@ -455,6 +622,11 @@ static std::string read_room(int r, const std::string &t) {
     if (!good(field, 16, "_", false) || !read_name(o["name"], n) || (!is_readonly(k) && !good(device, 40, "_.-", true))) return "element";
     e.name = keep(n); e.field = keep(field); e.device = is_readonly(k) ? 0 : keep(device);
     e.max_age = std::max(0, o["max_age"] | 0); e.lamp = k == LIGHT || (o["lamp"] | false);
+    if (k == LIGHT) {
+      Lamp l;
+      if (!read_lamp(o, l)) return "lamp";
+      if (l.color || l.max) { e.colored = plan.lamps.size(); plan.lamps.push_back(l); }
+    }
     if (k == CLIMATE) {
       Climate c;
       auto tenths = [&](const char *f, int otherwise) { return (int16_t) lroundf((o[f] | otherwise / 10.0f) * 10); };
@@ -493,6 +665,7 @@ static void on_state(const std::string &id, const std::string &t) {
       e.move = s == "offline" ? 'X' : s == "opening" ? 'o' : s == "closing" ? 'c' : '-';
     } else if (e.type == POWER) e.value = of("") | NAN;
     else e.on = s == "offline" ? 2 : e.type == CONTACT ? (s == "open" ? 1 : s == "closed" ? 0 : s == "moving" ? 3 : -1) : (s == "on" ? 1 : s == "off" ? 0 : -1);
+    if (e.colored >= 0) { Lamp &l = plan.lamps[e.colored]; l.ct = of("_ct") | -1; l.rgb = l.ct > 0 ? -1 : parse_color(of("_rgb") | ""); }
     if (e.climate >= 0) {
       Climate &c = plan.climates[e.climate]; c.mode = c.fan = -1;
       std::string m = of("_mode") | "", w = of("_fan") | "";
@@ -506,6 +679,7 @@ static void on_state(const std::string &id, const std::string &t) {
     }
   }
   got_state = true;
+  follow_lamp();
 }
 
 static void on_message(const std::string &topic, const std::string &t) {
@@ -527,6 +701,15 @@ static void on_message(const std::string &topic, const std::string &t) {
       if (!std::is_sorted(plan.elements.begin(), plan.elements.end(), order)) std::stable_sort(plan.elements.begin(), plan.elements.end(), order);
       plan.complete = true; incoming_since = 0; attempts = 0; dirty = true;
       ESP_LOGI(LOG, "Plan complete, %u elements, %u bytes of texts", (unsigned) plan.elements.size(), (unsigned) plan.pool.blocks.size() * Pool::BLOCK);
+      for (int i = 0; !shown.again.empty() && i < (int) plan.elements.size(); i++) {
+        const Element &e = plan.elements[i];
+        if (e.colored < 0 || shown.again != str(e.device)) continue;
+        int mode = shown.mode; const Lamp &l = plan.lamps[e.colored];
+        tab = ROOMS; room = e.room; floor_ = plan.floors.empty() ? -1 : plan.rooms[room].floor; open_lamp(i);
+        if (mode == WHITE_MODE ? l.max > 0 : l.color) shown.mode = mode;
+        break;
+      }
+      shown.again.clear();
       request("state");
     }
   } else if (rest.rfind("state/", 0) == 0) on_state(rest.substr(6), t);
@@ -537,6 +720,8 @@ static void on_message(const std::string &topic, const std::string &t) {
 static void connected() { attempts = 0; info_due = true; dirty = true; request("all"); }
 static void disconnected() {
   for (auto &e : plan.elements) { e.on = e.pct = -1; e.move = '?'; e.value = NAN; e.ts = 0; }
+  for (auto &l : plan.lamps) l.ct = l.rgb = -1;
+  shown.sliding = shown.slot = -1; shown.until = 0;
   for (auto &c : plan.climates) { c.forget(); c.mode = c.fan = c.target = -1; }
   got_state = false; last_alive = 0; weather.clear(); outdoor = NAN; dirty = true;
 }
@@ -544,8 +729,9 @@ static void disconnected() {
 // Often
 static void loop() {
   uint32_t now = esphome::millis();
-  if (down && !held && !only_wakes && now - down_since >= HOLD_MS) { held = true; press(true); }
-  if (down && now - down_since >= 10000) { down_since = now; if (calibrate) calibrate(); }
+  if (shown.until && (int32_t) (now - shown.until) >= 0) { shown.until = 0; follow_lamp(); dirty = true; }   // the lamp did not follow
+  if (down && !held && !only_wakes && shown.sliding < 0 && now - down_since >= HOLD_MS) { held = true; press(true); }
+  if (down && shown.sliding < 0 && now - down_since >= 10000) { down_since = now; if (calibrate) calibrate(); }
   for (auto &x : plan.elements) {
     if (x.climate < 0) continue;
     Climate &c = plan.climates[x.climate];

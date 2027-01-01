@@ -6,7 +6,7 @@ esphome:
   friendly_name: ${friendly_name}
   name_add_mac_suffix: true
   libraries: ["knolleary/PubSubClient@2.8"]
-  includes: [parts/texts.h, parts/settings.h, parts/touch_math.h, parts/pico_mqtt.h, parts/lite.h, parts/lite_setup.h]
+  includes: [parts/texts.h, parts/lamp.h, parts/settings.h, parts/touch_math.h, parts/pico_mqtt.h, parts/lite.h, parts/lite_setup.h]
   on_boot:
     - priority: 600
       then:
