@@ -233,6 +233,8 @@ Lamps that can change their white or their color get a page of their own. Tap th
 
 The display recognises what a Hue or Zigbee2MQTT lamp can do. WLED, Nanoleaf and Tasmota only have brightness for now. For a `dummy` or another device, `setList` needs commands like `ct:colorpicker,CT,154,1,500` and `rgb:colorpicker,RGB`. `get Panel check` shows the result, for example "white 2200-6500 K, color".
 
+The templates of FHEM for Zigbee2MQTT leave out `color_mode`. The module then guesses from hue and saturation whether a lamp shows white or a color, so a pale color may appear as white. To be exact, remove `color_mode:0` from the `jsonMap` of the lamp.
+
 The colors of the keys come from FHEM and apply to all lamps, up to 9 colors as `RRGGBB` and up to 4 whites in kelvin:
 ```
 attr Panel colors FF0000 FF7000 FFD800 00C800 0028FF 2700K 4000K
