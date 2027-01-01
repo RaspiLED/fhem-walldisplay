@@ -252,16 +252,41 @@ sub WallDisplay_Whites {
   return [map { $_ < $min ? $min : $_ > $max ? $max : $_ } @$l];
 }
 
-# zigbee2mqtt reports a color as hue and saturation as well. Its templates in FHEM keep only these two
+# The color of a lamp as (red, green, blue) from the reading of its command or rgb. Empty if there is none: after a command FHEM
+# writes "set hex FF7000" into the reading hex, and most zigbee2mqtt lamps never report a color there
+sub WallDisplay_Rgb {
+  my ($n, $cmd) = @_;
+  foreach ($cmd, "rgb") { return map { hex($_) } $1, $2, $3 if ReadingsVal($n, $_, "") =~ /^#?([0-9A-Fa-f]{2})([0-9A-Fa-f]{2})([0-9A-Fa-f]{2})\b/; }
+  return;
+}
+# zigbee2mqtt also reports hue and saturation, calculated without gamma
 sub WallDisplay_HueSat {
-  my ($n) = @_;
+  my ($e, $n) = @_;
+  return if $e->{kind} ne "zigbee";
   my ($h, $s) = map { ReadingsVal($n, $_, "") } qw(hue saturation);
   return if $h !~ /^\d+(?:\.\d+)?\z/ || $s !~ /^\d+(?:\.\d+)?\z/ || $h > 360 || $s > 100;
   return ($h, $s);
 }
 sub WallDisplay_FromHueSat {
   my ($h, $s) = @_;
-  return map { my $k = $_ + $h / 60; $k -= 6 while $k >= 6; my ($m) = sort { $a <=> $b } $k, 4 - $k, 1; 255 * (1 - $s / 100 * ($m > 0 ? $m : 0)) } 5, 3, 1;
+  return map {
+    my $k = $_ + $h / 60; $k -= 6 while $k >= 6;
+    my ($m) = sort { $a <=> $b } $k, 4 - $k, 1;
+    my $v = 1 - $s / 100 * ($m > 0 ? $m : 0);
+    255 * ($v <= 0.0031308 ? 12.92 * $v : 1.055 * $v ** (1 / 2.4) - 0.055);
+  } 5, 3, 1;
+}
+# Hue and saturation of white light in mired. If a lamp reports something else, it shows a color
+my @WallDisplay_White = ([154, 50, 9], [180, 50, 10], [200, 46, 24], [250, 40, 49], [300, 36, 67], [366, 30, 86], [455, 27, 92], [500, 25, 95]);
+sub WallDisplay_IsWhite {
+  my ($ct, $h, $s) = @_;
+  $ct = 1e6 / $ct if $ct > 1000;
+  my ($a, $b) = @WallDisplay_White[0, 0];
+  foreach (@WallDisplay_White) { ($a, $b) = ($b, $_); last if $ct <= $_->[0]; }
+  my $p = $b->[0] > $a->[0] ? ($ct - $a->[0]) / ($b->[0] - $a->[0]) : 0;
+  $p = $p < 0 ? 0 : $p > 1 ? 1 : $p;
+  my ($wh, $ws) = map { $a->[$_] + ($b->[$_] - $a->[$_]) * $p } 1, 2;
+  return abs($s - $ws) <= 8 && ($ws <= 25 || abs($h - $wh) <= 5) ? 1 : 0;
 }
 
 # State of a color lamp: (ct => kelvin) or (rgb => RRGGBB with full brightness), nothing if unknown
@@ -271,9 +296,8 @@ sub WallDisplay_LampState {
   my ($white, $color) = ($e->{white} && $c->{ct}, $e->{color} && $c->{rgb});
   if ($white && $color) {
     my $m = ReadingsVal($n, "colormode", ReadingsVal($n, "color_mode", ""));
-    # Without the reading color_mode: a white is pale or a soft orange, everything else is a color
-    my ($h, $s) = WallDisplay_HueSat($n);
-    my $pale = defined($h) && ReadingsVal($n, $c->{rgb}{cmd}, ReadingsVal($n, "rgb", "")) eq "" ? $s <= 20 || ($h >= 20 && $h <= 50 && $s <= 92) : undef;
+    my @hs = WallDisplay_Rgb($n, $c->{rgb}{cmd}) ? () : WallDisplay_HueSat($e, $n);
+    my $pale = @hs && ReadingsVal($n, $c->{ct}{cmd}, "") =~ /^([1-9]\d*)/ ? WallDisplay_IsWhite($1, @hs) : undef;   # without color_mode
     my $later = $pale // ReadingsTimestamp($n, $c->{ct}{cmd}, "") ge ReadingsTimestamp($n, $c->{rgb}{cmd}, ReadingsTimestamp($n, "rgb", ""));
     if ($m ne "" ? $m =~ /^(?:ct|color_temp)$/ : $later) { $color = undef; } else { $white = undef; }
   }
@@ -284,9 +308,8 @@ sub WallDisplay_LampState {
     $v = int($v / 10 + 0.5) * 10;
     return (ct => $v) if $v >= 1000 && $v <= 10000;
   } elsif ($color) {
-    my $v = ReadingsVal($n, $color->{cmd}, ReadingsVal($n, "rgb", ""));
-    my @v = $v =~ /^#?([0-9A-Fa-f]{2})([0-9A-Fa-f]{2})([0-9A-Fa-f]{2})\b/ ? map { hex($_) } $1, $2, $3 : ();
-    if (!@v) { my @hs = WallDisplay_HueSat($n); @v = WallDisplay_FromHueSat(@hs) if @hs; }
+    my @v = WallDisplay_Rgb($n, $color->{cmd});
+    if (!@v) { my @hs = WallDisplay_HueSat($e, $n); @v = WallDisplay_FromHueSat(@hs) if @hs; }
     return if !@v;
     my ($top) = sort { $b <=> $a } @v;
     return (rgb => sprintf("%02X%02X%02X", map { int($_ * 255 / $top + 0.5) } @v)) if $top;
