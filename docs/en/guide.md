@@ -297,7 +297,7 @@ attr Panel lampControl sliders
 **Color cycles and other effects:** They are listed by name on the same page as the effects of a Nanoleaf.
 
 - Tasmota: color cycle and random colors
-- WLED: twelve common ones, `displayOptions effects` offers any other from the list of WLED
+- WLED: twelve common ones, `displayOptions effects` offers any other from the list of WLED. Color, white and effect always change all selected segments, colors of single segments are lost
 - Hue: color cycle and what the lamp reports to the bridge, for example candle
 - Zigbee2MQTT: if `setList` has a command like `effect:colorloop,candle,stop_hue_effect`
 

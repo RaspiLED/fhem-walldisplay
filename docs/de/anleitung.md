@@ -296,7 +296,7 @@ Mit `lampControl sliders` beginnt die Seite mit Schiebern. Ohne `colors` gibt es
 **Farbwechsel und andere Effekte:** Sie stehen mit Namen auf derselben Seite wie die Effekte eines Nanoleaf.
 
 - Tasmota: Farbkreis und Zufallsfarben
-- WLED: zwölf gängige, mit `displayOptions effects` jeder andere aus der Liste von WLED, mit dem englischen Namen
+- WLED: zwölf gängige, mit `displayOptions effects` jeder andere aus der Liste von WLED, mit dem Namen aus WLED. Farbe, Weißton und Effekt gelten immer für alle ausgewählten Segmente, eigene Farben einzelner Segmente gehen dabei verloren
 - Hue: Farbkreis und was die Lampe der Bridge meldet, zum Beispiel Kerze
 - Zigbee2MQTT: wenn im `setList` ein Befehl wie `effect:colorloop,candle,stop_hue_effect` steht
 

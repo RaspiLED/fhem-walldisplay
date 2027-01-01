@@ -277,9 +277,12 @@ sub WallDisplay_Effects {
     my $i = 0;
     foreach my $x (split(/,/, ReadingsVal($n, ".effects", ""))) {
       my $id = $i++;                                          # 0 = Solid, the color itself
-      $add->($id, $x, WallDisplay_Wled($n, "\"seg\":{\"fx\":$id}")) if $id && $x !~ /^(?:RSVD|-|\s*)$/;
+      next if !$id || $x =~ /^(?:RSVD|-|\s*)$/;
+      my $s = $x =~ tr/_/ /r;                                 # FHEM writes Fire_2012, WLED itself Fire 2012
+      $add->($id, $WallDisplay_EffectNames{lc($s)} ? lc($s) : $s, WallDisplay_Wled($n, "\"seg\":{\"fx\":$id}"));
+      $f{other}{WallDisplay_EffectText($_)} //= $f{now}{$id} foreach grep { defined($f{now}{$id}) } $x, $s;
     }
-    $f{first} = \@WallDisplay_WledEffects;
+    $f{first} = [map { $f{other}{$_} // () } @WallDisplay_WledEffects];
   } elsif ($k eq "tasmotalight" && $color) {
     my $cmd = WallDisplay_Scheme($n);
     if (defined($cmd)) { $add->(2, "colorloop", "$cmd 2"); $add->(4, "random", "$cmd 4"); $f{stop} = "$cmd 0"; }
