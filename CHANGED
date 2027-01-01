@@ -1,3 +1,4 @@
+2027-01-01 WT32-SC01 Plus runs for a tester
 2027-01-01 firmware 0.12.0: board az-touch-d1-mini, wall housing AZ-Touch with a D1 mini (ESP8266), slim version (not tested on a real board yet)
 2026-12-31 firmware 0.12.0: slim version for the ESP8266, first board lolin-tft-2.4-d1-mini, D1 mini with LOLIN TFT-2.4 Touch Shield
 2026-12-31 firmware 0.12.0: board lolin-tft-2.4-esp32-s3, LOLIN TFT-2.4 Touch Shield with a LOLIN S3 mini or wired to any ESP32-S3 (not tested on a real display yet)

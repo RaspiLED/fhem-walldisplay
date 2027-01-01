@@ -4,7 +4,7 @@
 
 [English](wt32-sc01-plus.md)
 
-**Noch nicht auf einem echten Gerät getestet.** Die Firmware lässt sich bauen, Rückmeldungen sind willkommen. Die Board-Datei ist von JoWiemann aus dem FHEM-Forum.
+**Läuft bei einem Tester**, der Touch trifft mit Finger und Stift. Rückmeldungen sind willkommen. Die Board-Datei ist von JoWiemann aus dem FHEM-Forum.
 
 Fertiges Modul von Wireless-Tag mit Display, Touch und ESP32-S3.
 

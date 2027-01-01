@@ -4,7 +4,7 @@
 
 [Deutsch](wt32-sc01-plus.de.md)
 
-**Not tested on a real board yet.** The firmware compiles, reports are welcome. The board file is by JoWiemann from the FHEM forum.
+**Runs for one tester**, the touch works well with finger and pen. Reports are welcome. The board file is by JoWiemann from the FHEM forum.
 
 Ready-made module by Wireless-Tag with display, touch and ESP32-S3.
 

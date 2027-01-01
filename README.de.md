@@ -48,9 +48,9 @@ So geht es weiter: [Firmware aufspielen](docs/de/anleitung.md#3-firmware-aufspie
 | [Waveshare ESP32-C6-Touch-LCD-1.47](hardware/waveshare-esp32-c6-touch-lcd-1.47.de.md) | 172 x 320, Touch | täglich in Betrieb |
 | [AZ-Touch mit ESP32](hardware/az-touch-esp32.de.md) | 240 x 320, Touch | läuft bei einem Tester, Rückmeldungen willkommen |
 | [ESP32 TFT Combiner](hardware/esp32-tft-combiner.de.md) | 320 x 480, Touch | noch nicht auf echtem Gerät getestet, Tester willkommen |
-| [WT32-SC01 Plus](hardware/wt32-sc01-plus.de.md) | 320 x 480, Touch | noch nicht auf echtem Gerät getestet, Tester willkommen |
+| [WT32-SC01 Plus](hardware/wt32-sc01-plus.de.md) | 320 x 480, Touch | läuft bei einem Tester, Rückmeldungen willkommen |
 | [LOLIN TFT-2.4 mit ESP32-S3](hardware/lolin-tft-2.4-esp32-s3.de.md) | 240 x 320, Touch | noch nicht auf echtem Gerät getestet. LOLIN S3 mini aufstecken oder ein anderes ESP32-S3-Board verdrahten |
-| [LOLIN TFT-2.4 mit D1 mini (ESP8266)](hardware/lolin-tft-2.4-d1-mini.de.md) | 240 x 320, Touch | schlanke Fassung, Einrichtung nur über USB. Test läuft noch |
+| [LOLIN TFT-2.4 mit D1 mini (ESP8266)](hardware/lolin-tft-2.4-d1-mini.de.md) | 240 x 320, Touch | schlanke Fassung, Einrichtung nur über USB, auf echtem Gerät getestet |
 | [AZ-Touch mit D1 mini (ESP8266)](hardware/az-touch-d1-mini.de.md) | 240 x 320, Touch | schlanke Fassung, noch nicht auf echtem Gerät getestet, Tester willkommen |
 | [ESP32-S3 ohne Display](firmware/boards/esp32-s3-no-display.yaml) | keins, kein Touch | nur zum Testen von WLAN, MQTT und Updates. Jeder ESP32-S3 mit mindestens 4 MB Flash |
 | [Pico-ResTouch-LCD-3.5 mit Raspberry Pi Pico W](hardware/pico-restouch-lcd-3.5.de.md) | 320 x 480, Touch | noch nicht auf echtem Gerät getestet, selbst bauen, ohne Einrichtungsseite |
@@ -59,7 +59,13 @@ Ein anderes Board braucht eine weitere Datei in [`firmware/boards`](firmware/boa
 
 ## ESP8266
 
-![Testraum auf dem D1 mini mit LOLIN TFT-2.4](docs/images/esp8266-240x320-de.png)
+![Seiten der schlanken Fassung](docs/images/esp8266-240x320-de.png)
+
+*Alle Seiten mit einem erfundenen Haus, am Rechner gezeichnet.*
+
+![Raumliste](docs/images/esp8266-rooms.png) ![Lampe aus](docs/images/esp8266-lamp-off.png) ![Lampe an](docs/images/esp8266-lamp-on.png)
+
+*Ein Testraum, aufgenommen auf einem echten D1 mini: Raumliste, Lampe aus und an.*
 
 Der ESP8266 hat für die normale Oberfläche zu wenig Speicher. Die schlanke Fassung zeichnet deshalb eigene, einfachere Seiten, spricht aber mit demselben FHEM-Modul: Attribute, Räume und `set Panel ota` sind gleich.
 

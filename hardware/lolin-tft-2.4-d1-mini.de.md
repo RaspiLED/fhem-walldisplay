@@ -4,7 +4,13 @@
 
 [English](lolin-tft-2.4-d1-mini.md) · [Seite des Herstellers](https://www.wemos.cc/en/latest/d1_mini_shield/tft_2_4.html)
 
-**Test auf dem echten Gerät läuft noch.**
+**Auf dem echten Gerät getestet:** Bild, Touch, Schalten, Einrichtung über USB und Updates über WLAN.
+
+![Raumliste](../docs/images/esp8266-rooms.png) ![Lampe aus](../docs/images/esp8266-lamp-off.png) ![Lampe an](../docs/images/esp8266-lamp-on.png)
+
+*Ein Testraum, aufgenommen auf einem echten D1 mini: Raumliste, Lampe aus und an.*
+
+Ein Haus mit 24 Räumen und 128 Geräten passt, dann ist noch rund 1/7 des Arbeitsspeichers frei.
 
 Der ESP8266 hat für die normale Firmware zu wenig Speicher. Für ihn gibt es deshalb eine schlanke Fassung mit eigenen Seiten. In FHEM ist alles gleich: dasselbe Modul, dieselben Attribute, derselbe Plan.
 

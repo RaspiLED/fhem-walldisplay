@@ -4,7 +4,13 @@
 
 [Deutsch](lolin-tft-2.4-d1-mini.de.md) · [Manufacturer's page](https://www.wemos.cc/en/latest/d1_mini_shield/tft_2_4.html)
 
-**Tests on the real board are still running.**
+**Tested on the real board:** picture, touch, switching, setup over USB and updates over Wi-Fi.
+
+![List of rooms](../docs/images/esp8266-rooms.png) ![Lamp off](../docs/images/esp8266-lamp-off.png) ![Lamp on](../docs/images/esp8266-lamp-on.png)
+
+*A test room, captured on a real D1 mini (German texts): list of rooms, lamp off and on.*
+
+A house with 24 rooms and 128 devices fits, about 1/7 of the memory is then still free.
 
 The ESP8266 has too little memory for the normal firmware. So there is a slim version for it with pages of its own. In FHEM everything is the same: same module, same attributes, same plan.
 
