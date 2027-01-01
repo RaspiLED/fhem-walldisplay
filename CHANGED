@@ -1,3 +1,4 @@
+2027-01-01 firmware 0.14.0: sliders of lamps react to a tap anywhere in their row and go in steps, a display with only one room shows it without the list of rooms, AXS5106L touch: a single missed reading no longer ends a touch
 2027-01-01 firmware 0.14.0, 98_WallDisplay.pm 1.6.0: self test and set press also reach the keys of color lamps on large or slow displays
 2027-01-01 firmware 0.14.0: changing the theme after a self test no longer restarts the display
 2027-01-01 firmware 0.14.0: ESP32-C6: a large plan with new content no longer runs out of memory (the picture buffer was too large), info tells free memory and the reason of the last start

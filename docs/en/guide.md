@@ -257,7 +257,7 @@ Limits: 10 floors, 24 rooms, 16 elements per room, 128 in total.
 
 ### Colored lamps
 
-Lamps that can change their white or their color get a page of their own. Tap the name of the lamp in the room to open it. At the top you choose between **White** and **Color**, the key next to it changes between **keys** for fixed colors and **sliders** for every color. A slider switches when you let go.
+Lamps that can change their white or their color get a page of their own. Tap the name of the lamp in the room to open it. At the top you choose between **White** and **Color**, the key next to it changes between **keys** for fixed colors and **sliders** for every color. You can tap a slider or drag it, also on the line with its name. Brightness and saturation go in steps of 5 %, the hue in steps of 10°. A slider switches when you let go.
 
 ![Page of a lamp with keys and sliders](../images/lamp-en.png)
 

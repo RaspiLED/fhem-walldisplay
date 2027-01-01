@@ -19,6 +19,8 @@ class AXS5106LTouchscreen : public touchscreen::Touchscreen, public i2c::I2CDevi
   void set_reset_pin(GPIOPin *pin) { this->reset_pin_ = pin; }
 
  protected:
+  bool read_point_();   // false: nothing there, or nothing readable
+  uint8_t empty_{0};
   GPIOPin *reset_pin_{nullptr};
 };
 

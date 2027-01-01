@@ -256,7 +256,7 @@ Grenzen: 10 Etagen, 24 Räume, 16 Elemente je Raum, 128 insgesamt.
 
 ### Farbige Lampen
 
-Lampen, die ihren Weißton oder ihre Farbe ändern können, bekommen eine eigene Seite. Sie öffnet sich mit einem Tipp auf den Namen der Lampe im Raum. Oben wählt man **Weiß** oder **Farbe**, die Taste daneben wechselt zwischen **Tasten** für feste Farben und **Schiebern** für jede beliebige Farbe. Ein Schieber schaltet beim Loslassen.
+Lampen, die ihren Weißton oder ihre Farbe ändern können, bekommen eine eigene Seite. Sie öffnet sich mit einem Tipp auf den Namen der Lampe im Raum. Oben wählt man **Weiß** oder **Farbe**, die Taste daneben wechselt zwischen **Tasten** für feste Farben und **Schiebern** für jede beliebige Farbe. Auf einen Schieber kann man tippen oder ihn ziehen, auch auf der Zeile mit dem Namen. Helligkeit und Sättigung gehen in Schritten von 5 %, der Farbton in Schritten von 10°. Ein Schieber schaltet beim Loslassen.
 
 ![Seite einer Lampe mit Tasten und Schiebern](../images/lamp-de.png)
 
